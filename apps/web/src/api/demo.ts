@@ -1,5 +1,5 @@
 import type { HealthResponse } from '@mp1/shared';
-import { ApiError, type AssetDetail, type VibrationSeries } from './client';
+import { ApiError, networkError, type AssetDetail, type VibrationSeries } from './client';
 
 /**
  * O espelho estático da API, para quando ela não está no ar.
@@ -25,12 +25,21 @@ const DEMO_BASE = `${import.meta.env.BASE_URL}demo`;
  */
 function ensureShape<T>(body: unknown, required: readonly string[], path: string): T {
   if (typeof body !== 'object' || body === null) {
-    throw new ApiError(502, `Resposta de demonstração inválida em ${path}`);
+    throw new ApiError(
+      502,
+      `O arquivo ${path} do instantâneo não veio como dado. ` +
+        'Isso costuma ser o servidor devolvendo a página no lugar do arquivo. ' +
+        'Recarregue; se continuar, o site precisa ser publicado de novo.',
+    );
   }
 
   const missing = required.filter((key) => !(key in body));
   if (missing.length > 0) {
-    throw new ApiError(502, `Resposta de demonstração sem ${missing.join(', ')} em ${path}`);
+    throw new ApiError(
+      502,
+      `O arquivo ${path} do instantâneo veio sem ${missing.join(', ')}. ` +
+        'O instantâneo está desatualizado em relação à aplicação; o site precisa ser publicado de novo.',
+    );
   }
 
   return body as T;
@@ -42,10 +51,33 @@ async function loadDemo<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const url = `${DEMO_BASE}${path}`;
-  const response = await fetch(url, signal ? { signal } : {});
+
+  /*
+    A falha aqui tem uma causa provável, e a mensagem diz qual.
+
+    O instantâneo é servido do mesmo lugar que a página: se o `fetch` nem
+    completa, não é a rede que caiu — é o arquivo que não foi publicado. O
+    build gera `public/demo/` com `npm run demo:data` antes do `vite build`
+    (ver `.github/workflows/pages.yml`), e um build que pulou esse passo sai com
+    a página inteira e sem nenhum dado.
+  */
+  let response: Response;
+  try {
+    response = await fetch(url, signal ? { signal } : {});
+  } catch (cause) {
+    throw networkError(
+      cause,
+      `${path} no instantâneo de demonstração`,
+      'O arquivo não foi encontrado: o build provavelmente saiu sem a pasta demo/. Recarregue a página; se continuar, o site precisa ser publicado de novo.',
+    );
+  }
 
   if (!response.ok) {
-    throw new ApiError(response.status, `Demonstração indisponível (${String(response.status)})`);
+    throw new ApiError(
+      response.status,
+      `O instantâneo de demonstração não tem ${path} (${String(response.status)}). ` +
+        'O build saiu incompleto; o site precisa ser publicado de novo.',
+    );
   }
 
   return ensureShape<T>(await response.json(), required, path);

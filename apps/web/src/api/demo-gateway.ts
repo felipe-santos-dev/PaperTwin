@@ -8,7 +8,7 @@ import {
   type WebBreak,
 } from '@mp1/shared';
 
-import { ApiError } from './client';
+import { ApiError, networkError } from './client';
 import { fetchDemoAsset, fetchDemoVibration } from './demo';
 import { fixtureRoutes, type FixtureRoutes } from './fixtures';
 import { runWhatIfInBrowser } from './whatif';
@@ -84,7 +84,25 @@ async function load<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const file = demoFileName(path);
-  const response = await fetch(`${DEMO_BASE}/${file}`, signal ? { signal } : {});
+  const url = `${DEMO_BASE}/${file}`;
+
+  /*
+    O instantâneo vem do mesmo lugar que a página.
+
+    Se o `fetch` nem completa, não foi a rede: foi o build que saiu sem a pasta
+    `demo/`. A mensagem diz isso, porque é a única coisa acionável — recarregar
+    não resolve um arquivo que não foi publicado.
+  */
+  let response: Response;
+  try {
+    response = await fetch(url, signal ? { signal } : {});
+  } catch (cause) {
+    throw networkError(
+      cause,
+      `${file} no instantâneo de demonstração`,
+      'O build provavelmente saiu sem a pasta demo/; o site precisa ser publicado de novo.',
+    );
+  }
 
   if (!response.ok) {
     throw new ApiError(

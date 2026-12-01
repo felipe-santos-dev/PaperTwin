@@ -21,7 +21,7 @@ import type {
   WebBreak,
 } from '@mp1/shared';
 
-import { API_URL, ApiError } from './client';
+import { API_URL, ApiError, networkError } from './client';
 import { coalesce } from './inflight';
 
 /**
@@ -37,6 +37,14 @@ import { coalesce } from './inflight';
  * teste de rota do lado do servidor, que valida a resposta contra o mesmo schema
  * que gera o documento.
  */
+
+/** O próximo passo, quando a API não responde a uma leitura. */
+const SAIDA_DA_API =
+  'Confira se a API está no ar e tente de novo; sem ela, a página abre o instantâneo de demonstração.';
+
+/** O próximo passo, quando a API não responde a uma escrita. */
+const SAIDA_DA_ESCRITA =
+  'A alteração não foi registrada. Confira se a API está no ar e tente de novo.';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   /**
@@ -55,8 +63,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   );
 }
 
+/**
+ * A falha de rede tem tradução aqui também.
+ *
+ * Este arquivo tem o próprio `fetchOnce` — é a rota de processo, e não a de
+ * ativos —, e era por ele que o "Failed to fetch" continuava chegando à tela
+ * quando nem a API nem o instantâneo respondem. A tradução é a mesma de
+ * `client.ts`: alvo e próximo passo. O `AbortError` passa intacto, porque
+ * desistir não é falhar.
+ */
 async function fetchOnce<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, init);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, init);
+  } catch (cause) {
+    throw networkError(cause, `${API_URL}${path}`, SAIDA_DA_API);
+  }
 
   if (!response.ok) {
     const detail = await response
@@ -215,12 +237,18 @@ export async function writeSetpoint(
   body: { value: number; reason: string; changedBy?: string },
   signal?: AbortSignal,
 ): Promise<{ ok: true; accepted: SetpointAccepted } | { ok: false; rejected: SetpointRejection }> {
-  const response = await fetch(`${API_URL}/process/tags/${encodeURIComponent(tag)}/setpoint`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const url = `${API_URL}/process/tags/${encodeURIComponent(tag)}/setpoint`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (cause) {
+    throw networkError(cause, url, SAIDA_DA_ESCRITA);
+  }
 
   if (response.ok) {
     return { ok: true, accepted: (await response.json()) as SetpointAccepted };
@@ -248,12 +276,22 @@ export async function fetchWhatIf(
   body: WhatIfOptions,
   signal?: AbortSignal,
 ): Promise<WhatIfResponse> {
-  const response = await fetch(`${API_URL}/process/what-if`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    ...(signal ? { signal } : {}),
-  });
+  const url = `${API_URL}/process/what-if`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (cause) {
+    throw networkError(
+      cause,
+      url,
+      'Sem a API, a previsão roda no navegador a partir do instantâneo; recarregue a página.',
+    );
+  }
 
   if (response.ok) return (await response.json()) as WhatIfResponse;
 

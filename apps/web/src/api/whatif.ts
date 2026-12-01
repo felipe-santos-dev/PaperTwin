@@ -1,6 +1,6 @@
 import type { EngineState, WhatIfOptions, WhatIfResult } from '@mp1/shared/simulation';
 
-import { ApiError } from './client';
+import { ApiError, networkError } from './client';
 import type { WhatIfJob, WhatIfReply } from './whatif-worker';
 
 /**
@@ -25,7 +25,16 @@ let cached: Promise<EngineState> | null = null;
 /** O estado do instantâneo, baixado uma vez por sessão. */
 async function snapshotState(signal?: AbortSignal): Promise<EngineState> {
   cached ??= (async () => {
-    const response = await fetch(DEMO_STATE, signal ? { signal } : {});
+    let response: Response;
+    try {
+      response = await fetch(DEMO_STATE, signal ? { signal } : {});
+    } catch (cause) {
+      throw networkError(
+        cause,
+        'o estado do motor no instantâneo (demo/sim-state.json)',
+        'Sem ele não dá para prever; o build provavelmente saiu sem a pasta demo/.',
+      );
+    }
     if (!response.ok) {
       throw new ApiError(
         response.status,

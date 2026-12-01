@@ -73,12 +73,47 @@ describe('useResource', () => {
     expect(result.current.error).toMatch(/fonte de dados/);
   });
 
-  it('não busca quando está desligado', () => {
+  /**
+   * Desligado é vazio, e não "carregando".
+   *
+   * Era `loading`, e isso é uma promessa que o hook não tinha como cumprir:
+   * com `enabled: false` não há busca e não vai haver, então a tela ficava em
+   * "Carregando…" para sempre — sem erro e sem botão de tentar de novo. É uma
+   * das três causas do "Carregando…" que a fase 0 apontou.
+   */
+  it('não busca quando está desligado, e diz que está vazio', () => {
     const load = vi.fn(() => Promise.resolve(1));
-    const { result } = renderHook(() => useResource(load, { enabled: false }));
+    const { result } = renderHook(() =>
+      useResource(load, { enabled: false, disabledMessage: 'Escolhendo a fonte de dados…' }),
+    );
 
     expect(load).not.toHaveBeenCalled();
+    expect(result.current.phase).toBe('empty');
+    expect(result.current.disabledMessage).toBe('Escolhendo a fonte de dados…');
+  });
+
+  /**
+   * Desistência de outro interessado não vira erro na tela.
+   *
+   * A busca é represada em `api/inflight.ts`: vários pedem a mesma URL e
+   * dividem um pedido só. Quando o último deles desiste, o pedido é abortado —
+   * e a rejeição pode chegar a um efeito cujo **próprio** sinal continua
+   * intacto. Era assim que o "signal is aborted without reason" aparecia na
+   * tela. O hook reconhece o aborto pela causa, e não só pelo sinal dele.
+   */
+  it('não mostra erro quando a rejeição é um aborto de outro', async () => {
+    const aborto = new Error('signal is aborted without reason');
+    aborto.name = 'AbortError';
+    const load = vi.fn(() => Promise.reject(aborto));
+
+    const { result } = renderHook(() => useResource(load));
+
+    await waitFor(() => {
+      expect(load).toHaveBeenCalled();
+    });
+
     expect(result.current.phase).toBe('loading');
+    expect(result.current.error).toBeNull();
   });
 
   it('busca de novo em reload, mantendo o dado na tela', async () => {

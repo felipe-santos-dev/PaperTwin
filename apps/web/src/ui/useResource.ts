@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { isAbort } from '../api/client';
+
 /**
  * Uma busca com os quatro estados que toda tela precisa ter.
  *
@@ -30,6 +32,8 @@ export interface Resource<T> {
   readonly reload: () => void;
   /** `true` enquanto uma rebusca acontece com dado já na tela. */
   readonly refreshing: boolean;
+  /** Por que não há busca, quando `enabled` é `false`. */
+  readonly disabledMessage?: string | null;
 }
 
 export interface ResourceOptions<T> {
@@ -42,6 +46,12 @@ export interface ResourceOptions<T> {
    * e ao instantâneo ao mesmo tempo mostraria o que chegasse antes.
    */
   readonly enabled?: boolean;
+  /**
+   * A frase do estado vazio quando a busca está desligada.
+   *
+   * Existe porque `!enabled` agora é `empty`, e não `loading` — ver abaixo.
+   */
+  readonly disabledMessage?: string;
 }
 
 const MESSAGE = (cause: unknown): string =>
@@ -90,7 +100,19 @@ export function useResource<T>(
         setRefreshing(false);
       })
       .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
+        /*
+          Desistência não é erro, e o sinal próprio não basta para reconhecê-la.
+
+          Era `if (controller.signal.aborted) return`, que só enxerga a
+          desistência **deste** efeito. Uma busca represada em `api/inflight.ts`
+          é compartilhada: ela pode ser abortada porque outro interessado
+          desistiu, e aí a rejeição chega aqui com o sinal local intacto. O
+          efeito caía no erro e mostrava a mensagem crua do `DOMException`.
+
+          A causa é quem diz o que aconteceu, e `isAbort` a lê. O sinal local
+          continua valendo, para o caso de a desistência ser nossa.
+        */
+        if (controller.signal.aborted || isAbort(cause)) return;
         setPhase('error');
         setError(MESSAGE(cause));
         setRefreshing(false);
@@ -108,8 +130,27 @@ export function useResource<T>(
     setNonce((value) => value + 1);
   }, []);
 
+  /**
+   * Busca desligada é `empty`, não `loading`.
+   *
+   * `loading` é uma promessa: "está vindo". Com `enabled: false` não está vindo
+   * nada, e nada vai vir até quem chama mudar de ideia — a tela ficava em
+   * "Carregando…" para sempre, sem erro e sem botão de tentar de novo. É a
+   * armadilha que a fase 0 apontou: hoje nenhuma tela passa `enabled`, então
+   * ela não estava armada, mas estava pronta.
+   *
+   * `empty` é o estado honesto: a tela mostra `disabledMessage` (ou o
+   * `emptyMessage` dela) em vez de prometer o que não vem.
+   */
   if (!enabled) {
-    return { phase: 'loading', data: null, error: null, reload, refreshing: false };
+    return {
+      phase: 'empty',
+      data: null,
+      error: null,
+      reload,
+      refreshing: false,
+      disabledMessage: options.disabledMessage ?? null,
+    };
   }
 
   return { phase, data, error, reload, refreshing };

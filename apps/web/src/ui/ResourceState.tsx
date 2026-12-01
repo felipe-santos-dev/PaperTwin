@@ -54,9 +54,16 @@ export function ResourceState<T>({
   }
 
   if (resource.phase === 'empty') {
+    /*
+      A busca desligada tem a frase dela.
+
+      `useResource` devolve `empty` quando `enabled` é `false`, e aí o motivo
+      não é "a resposta veio vazia" — é "não houve resposta porque não houve
+      pergunta". `disabledMessage` diz isso; sem ele, a frase da tela serve.
+    */
     return (
       <p role="status" className="px-1 py-6 text-sm text-fg-2">
-        {emptyMessage ?? 'Nada para mostrar neste recorte.'}
+        {resource.disabledMessage ?? emptyMessage ?? 'Nada para mostrar neste recorte.'}
       </p>
     );
   }

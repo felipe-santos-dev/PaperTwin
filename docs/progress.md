@@ -4394,3 +4394,198 @@ apps/web/src/screens/screens.test.tsx
 docs/fase-0-levantamento.md
 docs/progress.md
 ```
+
+## Modo demonstração sem API — Fase 2
+
+O site no GitHub Pages ficava em "Carregando…". A fase 0 já tinha dito que não
+era falta de dado — o instantâneo é completo, arquivo por arquivo —, e apontou
+três mecanismos no código. Esta fase conserta os três, traduz o que chegava cru
+à tela e tranca tudo num e2e que serve o build de produção sem API.
+
+### Os três caminhos para o "Carregando…" eterno
+
+**1. A corrida do `coalesce`, em `api/inflight.ts`.** Esta era a causa do
+"signal is aborted without reason", e a sequência é curta:
+
+1. o efeito 1 assina a chave, `waiters` vai a 1;
+2. o efeito 1 desmonta, `waiters` cai a 0, o `AbortController` compartilhado
+   dispara — o pedido está condenado;
+3. o React monta o efeito 2 (é o que o `StrictMode` faz em toda abertura de
+   tela), que pede a **mesma** chave; a entrada ainda está no mapa, porque o
+   `finally` que a apaga só roda um microtique depois;
+4. o efeito 2 se junta à promessa condenada e recebe a rejeição do aborto — com
+   o sinal **dele** intacto. `useResource` não reconhecia aquilo como
+   desistência, caía no `.catch` e mostrava o `message` do `DOMException`.
+
+A correção é uma linha de leitura: **entrada com o controlador já abortado não
+serve para se juntar**, e quem chega depois dela cria uma nova. O
+`if (inflight.get(key) === fresh)` que já existia no `finally` impede que a
+entrada velha apague a nova ao terminar. Junto, o `if (signal.aborted)` que
+devolvia a promessa **sem** incrementar `waiters` ganhou comentário e
+tratamento: quem já desistiu não entra na conta, e por isso também não sai dela.
+
+**2. `enabled: false` prometia o que não vinha.** `useResource` devolvia
+`phase: 'loading'` quando a busca estava desligada — e `loading` é uma promessa:
+"está vindo". Com `enabled: false` não está vindo nada e não vai vir. Agora
+devolve `empty`, com um `disabledMessage` próprio que o `ResourceState` mostra.
+Nenhuma tela passa `enabled` hoje, então a armadilha não estava armada — estava
+pronta, e o teste de unidade que afirmava `'loading'` virou o que afirma `empty`.
+
+**3. O `.catch` que não escrevia nada.** Era `if (controller.signal.aborted)
+return`, que só enxerga a desistência **deste** efeito. Com a busca represada,
+a rejeição pode chegar por desistência de outro, com o sinal local intacto —
+e aí nem dado nem erro eram escritos. Agora o hook pergunta à **causa**, com
+`isAbort`, e não só ao sinal.
+
+### As mensagens cruas
+
+"Failed to fetch" é a frase do motor do navegador para o `fetch` que nem chegou
+a ter resposta. O status HTTP já tinha tradução (`ApiError`); isto não tinha, e
+`useResource` repassava o `message` inteiro para a tela.
+
+`client.ts` ganhou `NetworkError`, `isAbort` e `networkError(cause, alvo, saida)`
+— e a assinatura é a regra: toda mensagem tem **o alvo** (o que não respondeu) e
+**a saída** (o que a pessoa faz agora). O `AbortError` passa intacto, porque
+quem chama precisa continuar distinguindo desistência de falha.
+
+Os seis lugares que fazem `fetch` passaram a usá-la. Cinco eram previsíveis;
+o sexto só apareceu porque o teste o encontrou:
+
+| arquivo               | o que diz quando falha                                       |
+| --------------------- | ------------------------------------------------------------ |
+| `api/client.ts`       | o endereço da API, e que sem ela a página abre o instantâneo |
+| `api/process.ts`      | idem, e na escrita: "a alteração não foi registrada"         |
+| `api/demo.ts`         | qual arquivo faltou, e que o build saiu sem a pasta `demo/`  |
+| `api/demo-gateway.ts` | idem                                                         |
+| `api/whatif.ts`       | que falta o estado do motor, e por que não dá para prever    |
+
+**`api/process.ts` era o sexto, e eu não tinha visto.** Ele tem o próprio
+`fetchOnce` — é a rota de processo, não a de ativos —, e no caso em que nem a
+API nem o instantâneo respondem é por ele que tudo passa. O teste novo falhou
+com `"Failed to fetch"` na tela, que é exatamente a frase que a fase existe para
+eliminar. Sem o caso "nem API nem instantâneo" no e2e, isso teria ido para a
+produção com os outros cinco arquivos corrigidos e a impressão de que estava
+pronto.
+
+### A rota inicial
+
+Com API, `turno`: quem abre o gêmeo numa sala de controle quer o que está
+acontecendo agora. Sem API, `maquina`: os números do instantâneo são de uma
+janela fixa de 72 h, e abrir no Turno convida a lê-los como se fossem de agora;
+a Máquina mostra o gêmeo pelo que ele é, gerado do modelo, e se defende sozinha
+para quem chega pelo link sem conhecer o projeto.
+
+A escolha não cabia em `screens.ts`, que não conhece a fonte de dados, nem no
+primeiro render, quando a fonte ainda é `checking`. `useScreen` ganhou
+`openDefault(id)`, idempotente, e `App.tsx` o chama quando `useDataSource`
+resolve. Ele só age **se a URL não pediu tela nenhuma**: um `#processo` colado
+numa conversa e o `?asset=` que enquadra um mancal são escolhas de quem chegou,
+e nenhum padrão passa por cima delas. A condição é o hash estar vazio, e não
+valer `turno` — `#turno` digitado é uma escolha; hash nenhum não é.
+
+### O "ao vivo ›" e a escrita
+
+O link já tinha saído da faixa e entrado no selo na fase 1, e ele depende de
+`apiRecovered` — que só fica verdadeiro depois de uma sondagem bem-sucedida.
+Sem API nenhuma sondagem passa, e a oferta não aparece. O e2e cobra isso
+explicitamente, porque oferecer o ao vivo sem API é mentir.
+
+A escrita já estava dita: `writeSetpoint` e `acknowledgeAlarm` voltam nulos no
+`demo-gateway` de propósito, e o painel de setpoint desabilita os campos e
+explica ("o modo de demonstração é um instantâneo: ele não aceita escrita"). O
+que faltava era alguém cobrando — agora o e2e confere a frase e o botão
+desabilitado.
+
+### O e2e, e o que ele cobra
+
+`apps/web/e2e/sem-api.spec.ts`, 15 testes, contra o **build de produção**. O
+"sem API" é feito abortando no navegador tudo o que vai para a origem dela: é
+mais fiel do que derrubar o processo, porque o `fetch` falha exatamente como
+falha em quem abre o Pages de casa, e roda na mesma configuração do Playwright.
+É a técnica que `capturas.spec.ts` já usava na tela de quebra.
+
+Para cada uma das nove telas: o `h1` aparece, o texto perde o "Carregando…", a
+página tem conteúdo de verdade (e não só a moldura) e **nenhuma** das sete
+frases cruas conhecidas aparece — "Failed to fetch", "signal is aborted",
+"TypeError", "[object Object]" e as outras. Mais quatro: a rota inicial sem
+hash, o hash pedido ganhando do padrão, o selo sem o "ao vivo ›", o painel de
+setpoint explicando a escrita bloqueada, o caso "nem API nem instantâneo" e o
+console sem erro de JavaScript.
+
+Uma escolha de método: o teste espera o **"Carregando…" sumir**, com
+`expect.poll`, em vez de dormir um tempo fixo. Um relógio fixo responde a
+pergunta errada — "carregou nestes três segundos?", que depende da máquina e do
+cache. A pergunta certa é "carrega?", porque o defeito é a tela que **nunca**
+sai do carregando.
+
+### Conferido no navegador, não só no teste
+
+Build de produção servido em `vite preview`, com a API **desligada de verdade**
+(nenhum processo no 3333), aberto no navegador em 1280×800. A URL virou
+`#maquina` sozinha, e as nove telas desenharam.
+
+Um susto no caminho, que vale registrar porque é fácil de confundir: ao
+atravessar rápido pelas telas, Mancais apareceu com "Carregando os mancais…".
+Medido, são **288 ms** — ela busca 98 séries de vibração, e eu tinha lido a
+página no instante zero. Um arquivo do instantâneo leva 10 ms; vinte séries em
+paralelo, 59 ms. Não era defeito, e a maneira de saber disso foi medir, não
+olhar de novo.
+
+### Uma instabilidade de teste, consertada no caminho
+
+`e2e/tendencia.spec.ts` falhou uma vez na suíte inteira e passou sozinho. Não é
+flutuação para ignorar: o laço que esvazia os chips da Tendência usava
+`dispatchEvent`, que **espera o elemento estar anexado** — e esse é justamente o
+instante em que ele não está, porque tirar uma TAG redesenha o cabeçalho todo.
+Sozinho o teste ganha a corrida; com a suíte disputando a mesma CPU (um
+processo, cena 3D por software), perde de vez em quando e fica preso até os 90 s
+estourarem. O laço é preparo, não asserção, então o clique passou a ser
+disparado por `evaluateAll`, que não espera nada: ou o nó está lá, ou a volta
+seguinte relê a lista. A asserção (`toHaveCount(0)`) continua a mesma.
+
+### A verificação
+
+Verde: `typecheck`, `lint`, `format:check`, `npm test` (404 testes), `build`,
+`test:e2e` e as capturas nas duas larguras — contadas com `ls` em
+`docs/capturas/`, que está no `.gitignore` e não aparece no `git status`.
+
+### Arquivos, por commit sugerido
+
+**1. A corrida que fazia a busca morrer no meio**
+
+```
+apps/web/src/api/inflight.ts
+```
+
+**2. Erro de rede com alvo e saída, em português**
+
+```
+apps/web/src/api/client.ts
+apps/web/src/api/process.ts
+apps/web/src/api/demo.ts
+apps/web/src/api/demo-gateway.ts
+apps/web/src/api/whatif.ts
+```
+
+**3. Busca desligada é vazio, e aborto não é erro**
+
+```
+apps/web/src/ui/useResource.ts
+apps/web/src/ui/ResourceState.tsx
+apps/web/src/ui/useResource.test.ts
+```
+
+**4. Sem API, o gêmeo abre na Máquina**
+
+```
+apps/web/src/ui/screens.ts
+apps/web/src/App.tsx
+```
+
+**5. O e2e do Pages, e o registro**
+
+```
+apps/web/e2e/sem-api.spec.ts
+apps/web/e2e/tendencia.spec.ts
+docs/progress.md
+```

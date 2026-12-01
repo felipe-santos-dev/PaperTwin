@@ -52,7 +52,23 @@ async function soComAsTres(page: Page): Promise<void> {
     if (sobra === undefined) break;
 
     const alvo = tendencia(page).getByRole('button', { name: sobra, exact: true });
-    await alvo.first().dispatchEvent('click');
+    /*
+      O clique é disparado no nó, sem esperar por ele.
+
+      `dispatchEvent` ainda espera o elemento estar **anexado**, e esse é
+      justamente o instante em que ele não está: tirar uma TAG redesenha o
+      cabeçalho inteiro, e o botão que o Playwright resolveu some entre a
+      resolução e o disparo. Sozinho o teste ganha a corrida; com a suíte
+      inteira disputando a mesma CPU (um processo, cena 3D por software), ele a
+      perde de vez em quando — e ficava preso até os 90 s estourarem.
+
+      `evaluateAll` não espera nada: ou o nó está lá e recebe o clique, ou não
+      está e a volta seguinte relê a lista. A asserção continua sendo o
+      `toHaveCount(0)` logo abaixo.
+    */
+    await alvo.evaluateAll((nós) => {
+      (nós[0] as HTMLElement | undefined)?.click();
+    });
     await expect(alvo).toHaveCount(0);
   }
 

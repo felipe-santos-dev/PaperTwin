@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WhatIfChange } from '@mp1/shared/simulation';
 
 import { DEMO_GATEWAY } from './api/demo-gateway';
@@ -19,7 +19,7 @@ import { LaboratorioScreen } from './screens/LaboratorioScreen';
 import { DataSourcePill } from './ui/DataSourcePill';
 import { SearchBox } from './ui/SearchBox';
 import { Shell } from './ui/Shell';
-import { useScreen } from './ui/screens';
+import { DEFAULT_SCREEN, DEFAULT_SCREEN_OFFLINE, useScreen } from './ui/screens';
 import { areaOfTag } from './ui/sections';
 import { useAssetSelection } from './ui/useAssetUrl';
 import { useDataSource, type DataSourceProbes } from './ui/useDataSource';
@@ -48,7 +48,7 @@ const PROBES: DataSourceProbes = { probeApi: fetchHealth, probeDemo: fetchDemoHe
  */
 export function App() {
   const { source, apiRecovered, useLive } = useDataSource(PROBES);
-  const { screen, go } = useScreen();
+  const { screen, go, openDefault } = useScreen();
 
   /**
    * O stream só é assinado quando a fonte é a API.
@@ -99,6 +99,24 @@ export function App() {
     setOpened(true);
     go('maquina');
   }
+
+  /**
+   * A tela de abertura depende de haver API, e isso só se sabe depois.
+   *
+   * Com a API no ar o gêmeo abre no Turno, que é o que alguém numa sala de
+   * controle quer ver primeiro. Sem ela — no GitHub Pages, onde só existe o
+   * instantâneo — abre na Máquina: os números do instantâneo são de uma janela
+   * fixa, e o Turno convida a lê-los como se fossem de agora.
+   *
+   * A escolha espera `source` sair de `checking`, porque no primeiro render
+   * ninguém sabe ainda, e `openDefault` só age se a URL não pediu tela nenhuma
+   * — um `#processo` colado numa conversa, ou o `?asset=` logo acima, são
+   * escolhas de quem chegou e ganham de qualquer padrão.
+   */
+  useEffect(() => {
+    if (source === 'checking') return;
+    openDefault(source === 'live' ? DEFAULT_SCREEN : DEFAULT_SCREEN_OFFLINE);
+  }, [source, openDefault]);
 
   /**
    * Abre a tendência de uma tag na tela de Processo.

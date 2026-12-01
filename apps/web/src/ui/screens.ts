@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * As nove telas, na ordem do design.
@@ -73,7 +73,21 @@ export const SCREENS: readonly Screen[] = SCREEN_IDS.map((id, index) => ({
 /** As telas da barra lateral, na ordem das teclas. */
 export const RAIL_SCREENS: readonly Screen[] = SCREENS.filter((screen) => screen.rail);
 
+/**
+ * A tela de abertura, que depende de onde os dados vêm.
+ *
+ * Com a API no ar, `turno`: quem abre o gêmeo numa sala de controle quer saber
+ * o que está acontecendo agora, e é a tela do Turno que responde isso.
+ *
+ * Sem API — no GitHub Pages, onde só existe o instantâneo —, `maquina`. Os
+ * números do instantâneo são de uma janela fixa de 72 h, e abrir no Turno
+ * convida a lê-los como se fossem de agora. A Máquina é a tela que mostra o
+ * gêmeo pelo que ele é, sem depender de o número ser recente: a máquina em 3D,
+ * gerada do modelo. É também a que melhor se defende sozinha para quem chega
+ * pelo link e não conhece o projeto.
+ */
 export const DEFAULT_SCREEN: ScreenId = 'turno';
+export const DEFAULT_SCREEN_OFFLINE: ScreenId = 'maquina';
 
 /** A tela de um id, ou a padrão. */
 export function screenOf(id: string | null): ScreenId {
@@ -97,10 +111,22 @@ function hashScreen(): ScreenId {
  * motivo de uma escrita de setpoint não pode levar a pessoa para outra tela e
  * perder o que ela escreveu.
  */
-export function useScreen(): { screen: ScreenId; go: (id: ScreenId) => void } {
+export function useScreen(): {
+  screen: ScreenId;
+  go: (id: ScreenId) => void;
+  /**
+   * Abre a tela padrão da fonte de dados, se ninguém pediu nenhuma.
+   *
+   * Quem chama é a aplicação, quando `useDataSource` resolve — e não antes: no
+   * primeiro render a fonte é `checking`, e escolher ali seria escolher no
+   * escuro. A chamada é idempotente e só age uma vez.
+   */
+  openDefault: (id: ScreenId) => void;
+} {
   const [screen, setScreen] = useState<ScreenId>(() =>
     typeof window === 'undefined' ? DEFAULT_SCREEN : hashScreen(),
   );
+  const chose = useRef(false);
 
   const go = useCallback((id: ScreenId) => {
     window.location.hash = id;
@@ -143,5 +169,21 @@ export function useScreen(): { screen: ScreenId; go: (id: ScreenId) => void } {
     };
   }, []);
 
-  return { screen, go };
+  /**
+   * Só entra quando a URL **não** pediu tela nenhuma.
+   *
+   * Um `#processo` digitado, um link colado numa conversa, o `?asset=` que
+   * enquadra um mancal: todos são escolhas de quem chegou, e nenhuma pode ser
+   * sobrescrita por um padrão. Por isso a condição é o hash estar vazio, e não
+   * o hash valer `turno` — `#turno` digitado é uma escolha; hash nenhum não é.
+   */
+  const openDefault = useCallback((id: ScreenId) => {
+    if (chose.current) return;
+    chose.current = true;
+    if (window.location.hash.replace(/^#/, '') !== '') return;
+    window.location.hash = id;
+    setScreen(id);
+  }, []);
+
+  return { screen, go, openDefault };
 }

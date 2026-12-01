@@ -13,7 +13,8 @@ import type { TagTrend } from '../api/process';
 import { seriesOf, valueAt } from '../ui/chart/series';
 import { tagValue } from '../ui/format';
 import { INSTRUMENT_GRID, InstrumentRow } from '../ui/InstrumentRow';
-import { Illustrative, Panel } from '../ui/Panel';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
 import { designPriority, worst, type DesignPriority } from '../ui/priority';
 import { ResourceState } from '../ui/ResourceState';
 import { areaOfTag, isStanding, PROCESS_AREAS } from '../ui/sections';
@@ -198,17 +199,14 @@ function AreaView({
         const history2 = setpoints.changes.filter((c) => areaTags.has(c.tag));
 
         return (
-          <div className="grid h-[calc(100vh-152px)] min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-            <Panel
-              help="processo.variaveis"
-              heading={1}
-              label={label}
-              title={<span className="text-[17px]">{label}</span>}
-              bodyClassName="flex min-h-0 flex-col"
+          <>
+            <PageHeader
+              title="Processo"
               context={
-                <span>
-                  <span className="font-mono text-fg">{variables.length}</span> variáveis ·{' '}
-                  <span className={`font-mono ${outCount > 0 ? 'text-alarm-2' : 'text-fg'}`}>
+                <>
+                  {label} · <b className="font-mono font-semibold text-fg">{variables.length}</b>{' '}
+                  variáveis ·{' '}
+                  <span className={`font-mono ${outCount > 0 ? 'text-alarm-2' : ''}`}>
                     {outCount}
                   </span>{' '}
                   fora da faixa
@@ -216,8 +214,7 @@ function AreaView({
                     const bearing = bearingOfProcessTag(b);
                     return (
                       <span key={b}>
-                        {' '}
-                        · mancal{' '}
+                        {' · mancal '}
                         <button
                           type="button"
                           className="font-mono text-alarm-3 hover:underline"
@@ -226,129 +223,134 @@ function AreaView({
                           }}
                         >
                           {b}
-                        </button>{' '}
-                        em Mancais
+                        </button>
+                        {' em Mancais'}
                       </span>
                     );
                   })}
-                </span>
-              }
-              aside={
-                <>
-                  {area === 'preparo' ? (
-                    <Illustrative title="Sete variáveis do preparo não estão no catálogo e vêm do dado fixo; cada uma leva o selo." />
-                  ) : null}
-                  <label className="flex items-center gap-2 text-[12px] text-fg-2">
-                    <input
-                      type="checkbox"
-                      checked={onlyOut}
-                      onChange={(event) => {
-                        setOnlyOut(event.target.checked);
-                      }}
-                      className="size-4 accent-action"
-                    />
-                    Só fora da faixa
-                  </label>
                 </>
               }
-            >
-              <div
-                role="table"
-                aria-label={`Variáveis de ${label}`}
-                className="flex min-h-0 flex-1 flex-col"
+              actions={
+                <label className="flex items-center gap-2 text-[12px] text-fg-2">
+                  <input
+                    type="checkbox"
+                    checked={onlyOut}
+                    onChange={(event) => {
+                      setOnlyOut(event.target.checked);
+                    }}
+                    className="size-4 accent-action"
+                  />
+                  Só fora da faixa
+                </label>
+              }
+            />
+            <div className="grid min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
+              <Panel
+                help="processo.variaveis"
+                label={label}
+                title={<span className="text-[17px]">{label}</span>}
+                bodyClassName="flex min-h-0 flex-col"
+                // as contagens e o filtro subiram para o cabeçalho da tela
+                context="faixa · PV · SP, e a última hora de cada uma"
               >
                 <div
-                  role="row"
-                  className={`${INSTRUMENT_GRID} border-b border-line pb-1.5 text-[11px] text-fg-3`}
+                  role="table"
+                  aria-label={`Variáveis de ${label}`}
+                  className="flex min-h-0 flex-1 flex-col"
                 >
-                  <span role="columnheader" className="min-w-0 truncate">
-                    Variável
-                  </span>
-                  {/* "Faixa · PV ▾ SP" não cabe em 1280; "Faixa" diz o que é */}
-                  <span role="columnheader" title="Faixa · PV ▾ SP" className="min-w-0 truncate">
-                    Faixa<span className="max-largo:hidden"> · PV ▾ SP</span>
-                  </span>
-                  <span role="columnheader" className="min-w-0 truncate text-right">
-                    PV
-                  </span>
-                  <span role="columnheader" className="min-w-0 truncate text-right">
-                    SP
-                  </span>
-                  <span
-                    role="columnheader"
-                    title="A API não informa o modo do controlador; a coluna diz se a TAG é malha."
-                    className="min-w-0 truncate"
+                  <div
+                    role="row"
+                    className={`${INSTRUMENT_GRID} border-b border-line pb-1.5 text-[11px] text-fg-3`}
                   >
-                    Malha
-                  </span>
-                  <span role="columnheader" className="min-w-0 truncate" title="Última 1 h">
-                    Última 1 h
-                  </span>
+                    <span role="columnheader" className="min-w-0 truncate">
+                      Variável
+                    </span>
+                    {/* "Faixa · PV ▾ SP" não cabe em 1280; "Faixa" diz o que é */}
+                    <span role="columnheader" title="Faixa · PV ▾ SP" className="min-w-0 truncate">
+                      Faixa<span className="max-largo:hidden"> · PV ▾ SP</span>
+                    </span>
+                    <span role="columnheader" className="min-w-0 truncate text-right">
+                      PV
+                    </span>
+                    <span role="columnheader" className="min-w-0 truncate text-right">
+                      SP
+                    </span>
+                    <span
+                      role="columnheader"
+                      title="A API não informa o modo do controlador; a coluna diz se a TAG é malha."
+                      className="min-w-0 truncate"
+                    >
+                      Malha
+                    </span>
+                    <span role="columnheader" className="min-w-0 truncate" title="Última 1 h">
+                      Última 1 h
+                    </span>
+                  </div>
+                  <div className="min-h-0 flex-1">
+                    {shown.length === 0 ? (
+                      <p className="py-4 text-[12px] text-fg-2">
+                        Nenhuma variável fora da faixa nesta seção.
+                      </p>
+                    ) : (
+                      shown.map((v, index) => {
+                        const group = groupOf(v);
+                        const value = pv.get(v.tag);
+                        const sp = value?.setpoint ?? null;
+                        return (
+                          <div key={v.tag} role="rowgroup">
+                            {index === 0 ||
+                            groupOf(shown[index - 1] as ProcessVariable) !== group ? (
+                              <div className="border-b border-line pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
+                                {group}
+                              </div>
+                            ) : null}
+                            <InstrumentRow
+                              name={v.name}
+                              tag={v.tag}
+                              unit={v.unit}
+                              pv={value?.value ?? null}
+                              pvText={tagValue(value?.value, v.unit)}
+                              sp={sp}
+                              spText={sp === null ? '–' : tagValue(sp, v.unit)}
+                              mode={v.controlled ? 'malha' : null}
+                              limits={{ min: v.min, max: v.max, ...v.limits, target: v.target }}
+                              history={history.data?.get(v.tag) ?? []}
+                              priority={priorityOf(v.tag)}
+                              selected={v.tag === tag}
+                              onSelect={() => {
+                                onSelectTag(v.tag);
+                              }}
+                            />
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                  <p className="border-t border-line py-2.5 text-[11px] text-fg-3">
+                    Faixa clara = L–H · marcas = LL/HH · ▾ = SP · minigráfico com a banda L–H
+                  </p>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  {shown.length === 0 ? (
-                    <p className="py-4 text-[12px] text-fg-2">
-                      Nenhuma variável fora da faixa nesta seção.
-                    </p>
-                  ) : (
-                    shown.map((v, index) => {
-                      const group = groupOf(v);
-                      const value = pv.get(v.tag);
-                      const sp = value?.setpoint ?? null;
-                      return (
-                        <div key={v.tag} role="rowgroup">
-                          {index === 0 || groupOf(shown[index - 1] as ProcessVariable) !== group ? (
-                            <div className="border-b border-line pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
-                              {group}
-                            </div>
-                          ) : null}
-                          <InstrumentRow
-                            name={v.name}
-                            tag={v.tag}
-                            unit={v.unit}
-                            pv={value?.value ?? null}
-                            pvText={tagValue(value?.value, v.unit)}
-                            sp={sp}
-                            spText={sp === null ? '–' : tagValue(sp, v.unit)}
-                            mode={v.controlled ? 'malha' : null}
-                            limits={{ min: v.min, max: v.max, ...v.limits, target: v.target }}
-                            history={history.data?.get(v.tag) ?? []}
-                            priority={priorityOf(v.tag)}
-                            badge={FIXED_TAGS.has(v.tag) ? <Illustrative /> : undefined}
-                            selected={v.tag === tag}
-                            onSelect={() => {
-                              onSelectTag(v.tag);
-                            }}
-                          />
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-                <p className="border-t border-line py-2.5 text-[11px] text-fg-3">
-                  Faixa clara = L–H · marcas = LL/HH · ▾ = SP · minigráfico com a banda L–H
-                </p>
-              </div>
-            </Panel>
+              </Panel>
 
-            <Side
-              gateway={gateway}
-              area={area}
-              now={now}
-              tag={tag}
-              variables={variables}
-              loops={loops}
-              standing={standing}
-              setpoints={setpoints.changes}
-              history={history2}
-              onSelectTag={onSelectTag}
-              proposal={proposal}
-              onSimulate={onSimulate}
-              onWritten={() => {
-                setReload((n) => n + 1);
-              }}
-            />
-          </div>
+              <Side
+                gateway={gateway}
+                area={area}
+                now={now}
+                tag={tag}
+                variables={variables}
+                loops={loops}
+                standing={standing}
+                setpoints={setpoints.changes}
+                history={history2}
+                onSelectTag={onSelectTag}
+                proposal={proposal}
+                onSimulate={onSimulate}
+                onWritten={() => {
+                  setReload((n) => n + 1);
+                }}
+              />
+            </div>
+          </>
         );
       }}
     </ResourceState>
@@ -413,7 +415,16 @@ function Side({
    * coluna.
    */
   return (
-    <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+    /*
+      Sem `min-h-0` na coluna.
+
+      `min-h-0` existe para deixar um filho de flex **encolher abaixo do
+      conteúdo** — é o que um container de rolagem precisa. Sem rolagem própria,
+      ele vira o contrário: a coluna encolhe para a altura da linha da grade e o
+      conteúdo sai por baixo, desenhando por cima do que vier depois. Medido:
+      1.603 px de conteúdo numa coluna de 1.568.
+    */
+    <div className="flex flex-col gap-4">
       {area === 'preparo' ? (
         <RefiningEffect
           gateway={gateway}
@@ -449,7 +460,7 @@ function Side({
         proposal={proposal}
         onSimulate={onSimulate}
         onWritten={onWritten}
-        className={area === 'preparo' ? 'h-[300px] shrink-0' : 'h-[420px] shrink-0'}
+        className={area === 'preparo' ? 'min-h-[300px] shrink-0' : 'min-h-[420px] shrink-0'}
       />
     </div>
   );

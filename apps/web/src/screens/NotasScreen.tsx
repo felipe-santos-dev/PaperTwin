@@ -16,6 +16,7 @@ import {
 import type { DataGateway } from '../api/gateway';
 import { seriesOf, type Point } from '../ui/chart/series';
 import { hhmm } from '../ui/format';
+import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
@@ -99,8 +100,23 @@ export function NotasScreen({
           list[0] ??
           null;
         const active = list.filter((note) => note.status !== 'encerrada');
+        const comParada = active.filter((note) => note.requiresShutdown).length;
         return (
-          /*
+          <>
+            <PageHeader
+              title="Notas de manutenção"
+              context={
+                <>
+                  <b className="font-mono font-semibold text-fg">{active.length}</b> ativas ·{' '}
+                  <span className="font-mono">{comParada}</span> exigem parada ·{' '}
+                  <span className={`font-mono ${suggestions.length > 0 ? 'text-alarm-3' : ''}`}>
+                    {suggestions.length}
+                  </span>{' '}
+                  sugeridas
+                </>
+              }
+            />
+            {/*
             Em 1280 px o quadro e o detalhe não cabem lado a lado.
 
             São cinco colunas de kanban mais um painel de detalhe de 556 px:
@@ -112,113 +128,101 @@ export function NotasScreen({
             inteira (232 px por coluna, folgado) e o detalhe vem embaixo, ao
             alcance da rolagem vertical que o `main` já tem. De `largo` para
             cima nada muda — continua lado a lado, com a altura da janela.
-          */
-          <div className="grid min-w-0 gap-4 largo:h-[calc(100vh-152px)] largo:min-h-[720px] largo:grid-cols-[minmax(0,1fr)_556px]">
-            <Panel
-              help="notas.quadro"
-              title="Notas de manutenção · MP1"
-              context={
-                <span>
-                  <span className="font-mono text-fg">{active.length}</span> ativas ·{' '}
-                  <span className="font-mono text-fg">
-                    {active.filter((note) => note.requiresShutdown).length}
-                  </span>{' '}
-                  exigem parada ·{' '}
-                  <span
-                    className={`font-mono ${suggestions.length > 0 ? 'text-alarm-3' : 'text-fg'}`}
-                  >
-                    {suggestions.length}
-                  </span>{' '}
-                  sugeridas
-                </span>
-              }
-              aside={
-                <span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-fg-2">
-                  <span className="max-largo:hidden">prioridade</span>
-                  {([1, 2, 3, 4] as const).map((p) => (
-                    <span
-                      key={p}
-                      className="flex items-center gap-1"
-                      title={NOTE_PRIORITY_LABELS[p]}
-                    >
-                      <span className="h-0.5 w-3" style={{ background: PRIORITY_BAR[p] }} />
-                      <span className="font-mono">{p}</span>
-                    </span>
-                  ))}
-                </span>
-              }
-              className="h-[560px] largo:h-auto"
-              bodyClassName="grid min-h-0 grid-cols-5 gap-2"
-            >
-              {/*
+          */}
+            <div className="grid min-w-0 gap-4 largo:min-h-[720px] largo:grid-cols-[minmax(0,1fr)_556px]">
+              <Panel
+                help="notas.quadro"
+                title="Quadro de notas"
+                // ativas, paradas e sugeridas subiram para o cabeçalho da tela
+                context="arraste não; clique para abrir a nota"
+                aside={
+                  <span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-fg-2">
+                    <span className="max-largo:hidden">prioridade</span>
+                    {([1, 2, 3, 4] as const).map((p) => (
+                      <span
+                        key={p}
+                        className="flex items-center gap-1"
+                        title={NOTE_PRIORITY_LABELS[p]}
+                      >
+                        <span className="h-0.5 w-3" style={{ background: PRIORITY_BAR[p] }} />
+                        <span className="font-mono">{p}</span>
+                      </span>
+                    ))}
+                  </span>
+                }
+                className="h-[560px] largo:h-auto"
+                bodyClassName="grid min-h-0 grid-cols-5 gap-2"
+              >
+                {/*
                 A coluna das sugeridas vem antes de "Aberta", porque é antes
                 dela que a sugestão está: ninguém abriu nada ainda. Decidir é no
                 mancal, onde está a tendência que propôs — aqui a coluna é a
                 fila de quem espera decisão.
               */}
-              <section
-                aria-label="Sugeridas"
-                className="flex min-h-0 flex-col bg-base/60 outline outline-dashed outline-line-strong"
-              >
-                <header className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
-                  <span className="min-w-0 truncate">Sugeridas</span>
-                  <span className="shrink-0 font-mono">{suggestions.length}</span>
-                </header>
-                <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
-                  {suggestions.map((suggestion) => (
-                    <li key={suggestion.id}>
-                      <SuggestionCard suggestion={suggestion} onOpenBearing={onOpenBearing} />
-                    </li>
-                  ))}
-                  {suggestions.length === 0 ? (
-                    <li className="text-[11px] leading-snug text-fg-3">
-                      Nenhuma tendência de mancal passou da régua. A sugestão nasce quando a
-                      projeção cruza um limite dentro do prazo da regra.
-                    </li>
-                  ) : null}
-                </ul>
-              </section>
-              {NOTE_STATUSES.map((status) => {
-                const cards = list.filter((note) => note.status === status);
-                return (
-                  <section
-                    key={status}
-                    aria-label={COLUMN_LABEL[status]}
-                    className="flex min-h-0 flex-col bg-base/60"
-                  >
-                    <header
-                      title={COLUMN_LABEL[status]}
-                      className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase"
+                <section
+                  aria-label="Sugeridas"
+                  className="flex min-h-0 flex-col bg-base/60 outline outline-dashed outline-line-strong"
+                >
+                  <header className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
+                    <span className="min-w-0 truncate">Sugeridas</span>
+                    <span className="shrink-0 font-mono">{suggestions.length}</span>
+                  </header>
+                  <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+                    {suggestions.map((suggestion) => (
+                      <li key={suggestion.id}>
+                        <SuggestionCard suggestion={suggestion} onOpenBearing={onOpenBearing} />
+                      </li>
+                    ))}
+                    {suggestions.length === 0 ? (
+                      <li className="text-[11px] leading-snug text-fg-3">
+                        Nenhuma tendência de mancal passou da régua. A sugestão nasce quando a
+                        projeção cruza um limite dentro do prazo da regra.
+                      </li>
+                    ) : null}
+                  </ul>
+                </section>
+                {NOTE_STATUSES.map((status) => {
+                  const cards = list.filter((note) => note.status === status);
+                  return (
+                    <section
+                      key={status}
+                      aria-label={COLUMN_LABEL[status]}
+                      className="flex min-h-0 flex-col bg-base/60"
                     >
-                      <span className="min-w-0 truncate">{COLUMN_LABEL[status]}</span>
-                      <span className="shrink-0 font-mono">{cards.length}</span>
-                    </header>
-                    <ul className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
-                      {cards.map((note) => (
-                        <li key={note.number}>
-                          <NoteCard
-                            note={note}
-                            now={now}
-                            active={note.number === pick?.number}
-                            onClick={() => onSelect?.(note.number)}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })}
-            </Panel>
-            {pick ? (
-              <NoteDetail
-                key={pick.number}
-                gateway={gateway}
-                note={pick}
-                onOpenTrend={onOpenTrend}
-                onOpenBearing={onOpenBearing}
-              />
-            ) : null}
-          </div>
+                      <header
+                        title={COLUMN_LABEL[status]}
+                        className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase"
+                      >
+                        <span className="min-w-0 truncate">{COLUMN_LABEL[status]}</span>
+                        <span className="shrink-0 font-mono">{cards.length}</span>
+                      </header>
+                      <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+                        {cards.map((note) => (
+                          <li key={note.number}>
+                            <NoteCard
+                              note={note}
+                              now={now}
+                              active={note.number === pick?.number}
+                              onClick={() => onSelect?.(note.number)}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </Panel>
+              {pick ? (
+                <NoteDetail
+                  key={pick.number}
+                  gateway={gateway}
+                  note={pick}
+                  onOpenTrend={onOpenTrend}
+                  onOpenBearing={onOpenBearing}
+                />
+              ) : null}
+            </div>
+          </>
         );
       }}
     </ResourceState>
@@ -406,7 +410,6 @@ function NoteDetail({
   return (
     <Panel
       help="notas.detalhe"
-      heading={1}
       label={`Nota ${note.number}`}
       title={<span className="font-mono text-[16px]">{note.number}</span>}
       context={
@@ -414,7 +417,7 @@ function NoteDetail({
           {COLUMN_LABEL[note.status].toLowerCase()}
         </span>
       }
-      className="overflow-y-auto border-t-[3px]"
+      className="border-t-[3px]"
       bodyClassName="flex min-h-0 flex-col"
       style={{ borderTopColor: PRIORITY_BAR[note.priority] }}
     >

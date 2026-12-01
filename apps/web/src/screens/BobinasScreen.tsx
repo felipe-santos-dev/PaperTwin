@@ -14,7 +14,9 @@ import { fraction } from '../ui/chart/scale';
 import { seriesOf, valueAt, type Point } from '../ui/chart/series';
 import { Sparkline } from '../ui/chart/Sparkline';
 import { hhmm, int, num, tagValue } from '../ui/format';
-import { Illustrative, Panel } from '../ui/Panel';
+import { PageHeader } from '../ui/PageHeader';
+import { PageSection } from '../ui/SectionTitle';
+import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
 import { useWidth } from '../ui/useWidth';
@@ -104,38 +106,71 @@ export function BobinasScreen({ gateway, selected, onSelect, onOpenBreak }: Bobi
           result.reels.find((reel) => reel.number === selected) ??
           result.reels.find((reel) => reel.endedAt !== null) ??
           result.reels[0];
+        const fechadas = result.reels.filter((reel) => reel.endedAt !== null);
+        const destino = (reel: (typeof fechadas)[number]) =>
+          result.holds.find((hold) => hold.reelNumber === reel.number)?.status ?? reel.disposition;
+        const quantas = (d: string) => fechadas.filter((reel) => destino(reel) === d).length;
+        const retidas = result.holds.filter((hold) => hold.status === 'retida').length;
         return (
-          <div className="flex flex-col gap-4">
-            <ReelList
-              reels={result.reels}
-              holds={result.holds}
-              breaks={result.breaks}
-              series={series}
-              grades={result.grades}
-              now={result.now}
-              speed={speed}
-              selected={pick?.number ?? null}
-              onSelect={onSelect}
-              onOpenBreak={onOpenBreak}
+          <>
+            <PageHeader
+              title="Bobinas"
+              context={
+                <>
+                  <b className="font-mono font-semibold text-fg">{fechadas.length}</b> bobinas ·{' '}
+                  <span className="font-mono">
+                    {int(fechadas.reduce((t, reel) => t + (reel.weightT ?? 0), 0))}
+                  </span>{' '}
+                  t · <span className="font-mono">{quantas('rebaixada')}</span> rebaixadas ·{' '}
+                  <span className="font-mono">{quantas('segregada')}</span> segregadas
+                  {retidas > 0 ? (
+                    <>
+                      {' · '}
+                      <span className="font-mono text-spec-out">{retidas}</span> retidas
+                    </>
+                  ) : null}
+                </>
+              }
+              index={[
+                { id: 'b-lista', label: 'Bobinas do dia' },
+                { id: 'b-perfil', label: 'Perfil da bobina' },
+              ]}
             />
+            <PageSection id="b-lista">
+              <ReelList
+                reels={result.reels}
+                holds={result.holds}
+                breaks={result.breaks}
+                series={series}
+                grades={result.grades}
+                now={result.now}
+                speed={speed}
+                selected={pick?.number ?? null}
+                onSelect={onSelect}
+                onOpenBreak={onOpenBreak}
+              />
+            </PageSection>
             {pick ? (
-              <div className="grid h-88 grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-                <CdPanel
-                  gateway={gateway}
-                  reel={pick}
-                  hold={result.holds.find((hold) => hold.reelNumber === pick.number) ?? null}
-                  now={result.now}
-                  speed={speed}
-                  outside={QCS.some(
-                    (item, i) =>
-                      outOf(series[i] ?? [], item.tag, reelSpan(pick, result.now), result.grades)
-                        .runs.length > 0,
-                  )}
-                />
-                <MdProfile reel={pick} series={series} grades={result.grades} now={result.now} />
-              </div>
+              <PageSection id="b-perfil">
+                {/* `min-h-88`: com a pagina rolando, painel que nao cabe cresce */}
+                <div className="grid min-h-88 grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
+                  <CdPanel
+                    gateway={gateway}
+                    reel={pick}
+                    hold={result.holds.find((hold) => hold.reelNumber === pick.number) ?? null}
+                    now={result.now}
+                    speed={speed}
+                    outside={QCS.some(
+                      (item, i) =>
+                        outOf(series[i] ?? [], item.tag, reelSpan(pick, result.now), result.grades)
+                          .runs.length > 0,
+                    )}
+                  />
+                  <MdProfile reel={pick} series={series} grades={result.grades} now={result.now} />
+                </div>
+              </PageSection>
             ) : null}
-          </div>
+          </>
         );
       }}
     </ResourceState>
@@ -214,11 +249,6 @@ function ReelList({
   const longest = Math.max(1, ...lengths.map((value) => value ?? 0));
   const scaleM = Math.ceil((longest * 1.02) / 20_000) * 20_000;
   const ticks = Array.from({ length: scaleM / 20_000 + 1 }, (_, i) => i * 20_000);
-  const closed = reels.filter((reel) => reel.endedAt !== null);
-  // o mesmo destino que a coluna mostra: a retenção da qualidade vence a disposição do QCS
-  const destinoOf = (reel: ReelView) => holdOf.get(reel.number)?.status ?? reel.disposition;
-  const count = (d: string) => closed.filter((reel) => destinoOf(reel) === d).length;
-  const held = holds.filter((hold) => hold.status === 'retida').length;
   const day = reels[0] ? new Date(reels[0].startedAt) : null;
 
   return (
@@ -233,23 +263,8 @@ function ReelList({
         </span>
       }
       label="Bobinas jumbo"
-      context={
-        <span>
-          <span className="font-mono text-fg">{closed.length}</span> bobinas ·{' '}
-          <span className="font-mono text-fg">
-            {int(closed.reduce((t, r) => t + (r.weightT ?? 0), 0))}
-          </span>{' '}
-          t · <span className="font-mono text-fg">{count('rebaixada')}</span> rebaixada ·{' '}
-          <span className="font-mono text-fg">{count('segregada')}</span> segregada
-          {holds.length > 0 ? (
-            <>
-              {' '}
-              · <span className="font-mono text-spec-out">{held}</span> retida{' '}
-              <Illustrative title="Retenção pela qualidade: cenário fixo de demonstração." />
-            </>
-          ) : null}
-        </span>
-      }
+      // a contagem do dia subiu para o cabeçalho da tela
+      context="clique numa bobina para o perfil dela"
       aside={
         <span className="flex items-center gap-4 text-[11px] text-fg-2">
           <span className="flex items-center gap-1.5">
@@ -311,7 +326,7 @@ function ReelList({
         <span className="font-mono">destino</span>
         <span className="text-right font-mono">massa</span>
       </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto">
+      <ul className="min-h-0 flex-1">
         {reels.map((reel, index) => {
           const span = reelSpan(reel, now);
           const length = lengths[index] ?? null;
@@ -589,7 +604,6 @@ function CdPanel({
                   : ''}
             {outside ? 'QCS fora em trecho da bobina' : 'QCS dentro em toda a bobina'}
           </span>
-          <Illustrative title="Mapa CD × MD: desenho fixo escalado pela média e pelo 2σ CD reais da bobina." />
         </span>
       }
       bodyClassName="min-h-0"

@@ -5,7 +5,7 @@ import type { ReelView } from '../../api/process';
 import { linear } from '../../ui/chart/scale';
 import { EVENT_LABEL, EventGlyph, type EventKind } from '../../ui/EventMarker';
 import { hhmm, int, num, tagValue } from '../../ui/format';
-import { Illustrative, Panel } from '../../ui/Panel';
+import { Panel } from '../../ui/Panel';
 import { RangeBar } from '../../ui/RangeBar';
 import { isOut, tagScale } from '../../ui/tagScale';
 import { useWidth } from '../../ui/useWidth';
@@ -29,7 +29,7 @@ import {
 
 export type TimelineWindow = 'turno' | '24h' | '3turnos';
 
-const WINDOW_LABEL: Readonly<Record<TimelineWindow, string>> = {
+export const WINDOW_LABEL: Readonly<Record<TimelineWindow, string>> = {
   turno: 'Turno',
   '24h': '24 h',
   '3turnos': '3 turnos',
@@ -81,7 +81,6 @@ export function Timeline(props: TimelineProps) {
   return (
     <Panel
       help="turno.linha-do-tempo"
-      heading={1}
       title="Linha do tempo do turno"
       label="Linha do tempo do turno"
       context={
@@ -98,44 +97,11 @@ export function Timeline(props: TimelineProps) {
         </ul>
       }
       aside={
-        <>
-          {props.mode === 'turno' ? (
-            <span className="text-[12px] text-fg-3">
-              restam <span className="font-mono text-fg">{remainingText(remaining)}</span>
-            </span>
-          ) : null}
-          <div
-            role="group"
-            aria-label="Janela"
-            className="flex overflow-hidden border border-line-strong"
-          >
-            {(Object.keys(WINDOW_LABEL) as TimelineWindow[]).map((mode, index) => {
-              const off = props.unavailable.includes(mode);
-              const active = props.mode === mode;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={active}
-                  disabled={off}
-                  title={off ? 'O instantâneo de demonstração tem só o turno em curso.' : undefined}
-                  onClick={() => {
-                    props.onMode(mode);
-                  }}
-                  className={`h-7 px-3 text-[12px] ${index > 0 ? 'border-l border-line-strong' : ''} ${
-                    active
-                      ? 'bg-[#1b2a44] text-[#cfe0ff]'
-                      : off
-                        ? 'cursor-not-allowed text-fg-3/60'
-                        : 'text-fg-2 hover:bg-hover hover:text-fg'
-                  }`}
-                >
-                  {WINDOW_LABEL[mode]}
-                </button>
-              );
-            })}
-          </div>
-        </>
+        props.mode === 'turno' ? (
+          <span className="text-[12px] text-fg-3">
+            restam <span className="font-mono text-fg">{remainingText(remaining)}</span>
+          </span>
+        ) : null
       }
     >
       <div className="flex min-w-0 pb-5">
@@ -784,9 +750,6 @@ function EventCard({
         <span className="text-[11px] tracking-[0.05em] text-fg-2 uppercase">
           {EVENT_LABEL[event.kind]}
         </span>
-        {event.illustrative ? (
-          <Illustrative title="Cenário fixo de demonstração: a API não tem esta fonte." />
-        ) : null}
         <span className="flex-1" />
         <button
           type="button"

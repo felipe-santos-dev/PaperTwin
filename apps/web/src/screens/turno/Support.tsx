@@ -4,7 +4,7 @@ import type { Alarm, MaintenanceNote, NoteSuggestion, Round } from '@mp1/shared'
 import type { ReelHold } from '../../api/fixtures';
 import { fraction } from '../../ui/chart/scale';
 import { hhmm, int, num, signedInt, tagValue } from '../../ui/format';
-import { Illustrative, Panel, PriorityBadge } from '../../ui/Panel';
+import { Panel, PriorityBadge } from '../../ui/Panel';
 import { designPriority, PRIORITY_COLOR, type DesignPriority } from '../../ui/priority';
 import { RangeBar } from '../../ui/RangeBar';
 import { isStanding } from '../../ui/sections';
@@ -28,16 +28,12 @@ export function Scoreboard({
   breakMinutes,
   scrap,
   elapsedMin,
-  totalMin,
-  until,
 }: {
   readonly prod: Production;
   readonly breaks: number;
   readonly breakMinutes: number;
   readonly scrap: Scrap;
   readonly elapsedMin: number;
-  readonly totalMin: number;
-  readonly until: string;
 }) {
   const goal = Math.max(prod.goalT, 1);
   const delta = prod.nowT - prod.paceT;
@@ -56,27 +52,27 @@ export function Scoreboard({
     <Panel
       help="turno.placar"
       title="Placar do turno"
+      /*
+        O "até 09:56 · 237 de 480 min" subiu para o cabeçalho da tela.
+
+        São números do turno, não do placar, e o cabeçalho é onde eles valem
+        para a página inteira. Aqui fica só a ressalva do arquivo, que é
+        específica deste painel: ela explica por que a produção acumulada pode
+        começar depois do início do turno.
+      */
       aside={
-        <span className="truncate">
-          até <span className="font-mono">{until}</span> ·{' '}
-          <span className="font-mono">{int(elapsedMin)}</span> de{' '}
-          <span className="font-mono">{int(totalMin)}</span> min
-          {gapMin >= 1 ? (
-            <>
-              {' · '}
-              <span
-                className="text-fg-3"
-                title={
-                  'A simulação retoma no máximo 4 h, então o início do turno pode não ter ' +
-                  'arquivo. A produção acumulada conta do primeiro instante arquivado, e o ' +
-                  'ritmo da meta cobra o mesmo tempo.'
-                }
-              >
-                sem arquivo nos primeiros <span className="font-mono">{int(gapMin)}</span> min
-              </span>
-            </>
-          ) : null}
-        </span>
+        gapMin >= 1 ? (
+          <span
+            className="truncate text-fg-3"
+            title={
+              'A simulação retoma no máximo 4 h, então o início do turno pode não ter ' +
+              'arquivo. A produção acumulada conta do primeiro instante arquivado, e o ' +
+              'ritmo da meta cobra o mesmo tempo.'
+            }
+          >
+            sem arquivo nos primeiros <span className="font-mono">{int(gapMin)}</span> min
+          </span>
+        ) : null
       }
       bodyClassName="flex flex-col gap-7 pt-2"
     >
@@ -336,8 +332,8 @@ export function ActiveAlarms({
       {alarms.length === 0 ? (
         <p className="border-t border-line py-4 text-[12px] text-fg-2">Nenhum alarme em pé.</p>
       ) : (
-        <ul className="min-h-0 flex-1 overflow-y-auto pr-1">
-          {alarms.map(({ alarm, priority, fixed }) => {
+        <ul className="min-h-0 flex-1 pr-1">
+          {alarms.map(({ alarm, priority }) => {
             const scale = tagScale(alarm.tag);
             const pv = values.get(alarm.tag) ?? alarm.peakValue;
             return (
@@ -360,7 +356,6 @@ export function ActiveAlarms({
                     <span className="min-w-0 truncate text-[13px]" title={alarmText(alarm)}>
                       {alarmText(alarm)}
                     </span>
-                    {fixed ? <Illustrative /> : null}
                   </span>
                   <span className="text-right text-[11px] whitespace-nowrap text-fg-3">
                     há{' '}
@@ -468,7 +463,7 @@ export function Handover({
           <span className="font-mono">{deliverAt}</span>
         </span>
       }
-      bodyClassName="min-h-0 overflow-y-auto"
+      bodyClassName="min-h-0"
     >
       {items.length === 0 ? (
         <p className="border-t border-line py-4 text-[12px] text-fg-2">
@@ -518,7 +513,6 @@ export function Handover({
                     {item.detail}
                   </span>
                 </label>
-                {item.illustrative ? <Illustrative /> : null}
                 {item.chip}
               </li>
             );

@@ -4,6 +4,7 @@ import { assetByTag, MP1, type MaintenanceNote, type Round, type RoundPoint } fr
 import type { DataGateway } from '../api/gateway';
 import { fraction } from '../ui/chart/scale';
 import { hhmm, num, signedNum } from '../ui/format';
+import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { areaOfAsset, PROCESS_AREAS } from '../ui/sections';
@@ -112,153 +113,162 @@ function RoundsView({
   const number = [...list].reverse().indexOf(round) + 1;
 
   return (
-    <div className="grid h-[calc(100vh-152px)] min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
-      <Panel
-        help="rondas.roteiro"
-        title={
-          <span className="text-[16px]">
-            Ronda {number} · {hhmm(round.startedAt)}
-          </span>
-        }
-        label="Roteiro da ronda"
+    <>
+      <PageHeader
+        title={`Ronda ${String(number)}`}
         context={
-          <span>
-            {round.inspector} ·{' '}
-            {round.finishedAt ? `concluída ${hhmm(round.finishedAt)}` : 'em andamento'} ·{' '}
-            <span className="font-mono text-fg">{round.points.length}</span> pontos ·{' '}
-            <span className={`font-mono ${flagged > 0 ? 'text-spec-out' : 'text-fg'}`}>
-              {flagged}
-            </span>{' '}
-            com achado
-          </span>
+          <>
+            {round.inspector} · início às <span className="font-mono">{hhmm(round.startedAt)}</span>{' '}
+            · <b className="font-mono font-semibold text-fg">{round.points.length}</b> pontos ·{' '}
+            <span className={`font-mono ${flagged > 0 ? 'text-spec-out' : ''}`}>{flagged}</span> com
+            achado
+          </>
         }
-        aside={
-          <span className="flex items-center gap-3 text-fg-2">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-fg-3" />
-              feito
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-spec-out" />
-              com achado
-            </span>
-          </span>
-        }
-        bodyClassName="flex min-h-0 flex-col"
-      >
-        <ol aria-label="Pontos da ronda" className="relative mb-4 flex items-start justify-between">
-          <span
-            aria-hidden="true"
-            className="absolute top-3.5 right-4 left-4 h-px bg-line-strong"
-          />
-          {round.points.map((p, index) => {
-            const achado = stateOfPoint(p) === 'achado';
-            const active = index === pointIndex;
-            return (
-              <li key={p.assetTag} className="relative flex flex-col items-center gap-1">
-                <button
-                  type="button"
-                  aria-label={`Ponto ${String(index + 1)}: ${bearingShort(p.assetTag)}${achado ? ' (achado)' : ''}`}
-                  aria-pressed={active}
-                  onClick={() => {
-                    setPointIndex(index);
-                  }}
-                  className={`flex size-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
-                    achado ? 'bg-spec-out text-[#1a0a14]' : 'bg-band text-fg'
-                  } ${active ? 'outline-2 outline-offset-2 outline-action' : ''}`}
-                >
-                  {String(index + 1).padStart(2, '0')}
-                </button>
-                <span className="text-[10px] text-fg-3">{areaShort(p.assetTag)}</span>
-              </li>
-            );
-          })}
-        </ol>
-        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-4 gap-3 overflow-y-auto">
-          {round.points.map((p, index) => (
-            <li key={p.assetTag}>
-              <PointCard
-                point={p}
-                index={index}
-                active={index === pointIndex}
-                onClick={() => {
-                  setPointIndex(index);
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      </Panel>
-
-      <div className="flex min-h-0 flex-col gap-4">
-        {point ? (
-          <PointDetail
-            round={round}
-            point={point}
-            index={pointIndex}
-            note={noteOf(round, point, notes)}
-            onOpenBearing={onOpenBearing}
-            onOpenTrend={onOpenTrend}
-            onOpenNote={onOpenNote}
-          />
-        ) : null}
+      />
+      <div className="grid min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
         <Panel
-          help="rondas.lista"
+          help="rondas.roteiro"
           title={
-            shiftLetter && ofShift.length > 0 ? `Rondas do turno ${shiftLetter}` : 'Rondas recentes'
+            <span className="text-[16px]">
+              Ronda {number} · {hhmm(round.startedAt)}
+            </span>
           }
-          className="shrink-0"
+          label="Roteiro da ronda"
+          // inspetor, pontos e achados subiram para o cabeçalho da tela
+          context={round.finishedAt ? `concluída ${hhmm(round.finishedAt)}` : 'em andamento'}
+          aside={
+            <span className="flex items-center gap-3 text-fg-2">
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-fg-3" />
+                feito
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-spec-out" />
+                com achado
+              </span>
+            </span>
+          }
+          bodyClassName="flex min-h-0 flex-col"
         >
-          <ul>
-            {list.map((item, i) => {
-              const marks = item.points.map(stateOfPoint);
-              const count = marks.filter((m) => m === 'achado').length;
-              const withNote = item.points.filter(
-                (p) => stateOfPoint(p) === 'achado' && noteOf(item, p, notes),
-              ).length;
+          <ol
+            aria-label="Pontos da ronda"
+            className="relative mb-4 flex items-start justify-between"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute top-3.5 right-4 left-4 h-px bg-line-strong"
+            />
+            {round.points.map((p, index) => {
+              const achado = stateOfPoint(p) === 'achado';
+              const active = index === pointIndex;
               return (
-                <li key={item.id}>
+                <li key={p.assetTag} className="relative flex flex-col items-center gap-1">
                   <button
                     type="button"
-                    aria-pressed={item.id === round.id}
+                    aria-label={`Ponto ${String(index + 1)}: ${bearingShort(p.assetTag)}${achado ? ' (achado)' : ''}`}
+                    aria-pressed={active}
                     onClick={() => {
-                      setRoundId(item.id);
-                      setPointIndex(0);
+                      setPointIndex(index);
                     }}
-                    className={`grid w-full grid-cols-[110px_minmax(0,1fr)_130px] items-center gap-4 border-t border-line px-1 py-3 text-left ${
-                      item.id === round.id ? 'bg-hover' : 'hover:bg-hover'
-                    }`}
+                    className={`flex size-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
+                      achado ? 'bg-spec-out text-[#1a0a14]' : 'bg-band text-fg'
+                    } ${active ? 'outline-2 outline-offset-2 outline-action' : ''}`}
                   >
-                    <span>
-                      <span className="block text-[13px]">Ronda {list.length - i}</span>
-                      <span className="font-mono text-[10px] text-fg-3">
-                        {hhmm(item.startedAt)}–{item.finishedAt ? hhmm(item.finishedAt) : 'agora'}
-                      </span>
-                    </span>
-                    <span className="flex gap-1">
-                      {marks.map((m, k) => (
-                        <span
-                          key={k}
-                          className={`h-3 w-4 ${m === 'achado' ? 'bg-spec-out' : 'bg-band'}`}
-                        />
-                      ))}
-                    </span>
-                    <span className="text-right text-[11px] text-fg-2">
-                      <span className="block text-[12px] text-fg">
-                        {item.finishedAt ? 'concluída' : 'em andamento'}
-                      </span>
-                      {count === 0
-                        ? 'sem achados'
-                        : `${String(count)} achado${count > 1 ? 's' : ''} · ${count - withNote > 0 ? `${String(count - withNote)} sem nota` : 'com nota'}`}
-                    </span>
+                    {String(index + 1).padStart(2, '0')}
                   </button>
+                  <span className="text-[10px] text-fg-3">{areaShort(p.assetTag)}</span>
                 </li>
               );
             })}
+          </ol>
+          <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-4 gap-3">
+            {round.points.map((p, index) => (
+              <li key={p.assetTag}>
+                <PointCard
+                  point={p}
+                  index={index}
+                  active={index === pointIndex}
+                  onClick={() => {
+                    setPointIndex(index);
+                  }}
+                />
+              </li>
+            ))}
           </ul>
         </Panel>
+
+        <div className="flex min-h-0 flex-col gap-4">
+          {point ? (
+            <PointDetail
+              round={round}
+              point={point}
+              index={pointIndex}
+              note={noteOf(round, point, notes)}
+              onOpenBearing={onOpenBearing}
+              onOpenTrend={onOpenTrend}
+              onOpenNote={onOpenNote}
+            />
+          ) : null}
+          <Panel
+            help="rondas.lista"
+            title={
+              shiftLetter && ofShift.length > 0
+                ? `Rondas do turno ${shiftLetter}`
+                : 'Rondas recentes'
+            }
+            className="shrink-0"
+          >
+            <ul>
+              {list.map((item, i) => {
+                const marks = item.points.map(stateOfPoint);
+                const count = marks.filter((m) => m === 'achado').length;
+                const withNote = item.points.filter(
+                  (p) => stateOfPoint(p) === 'achado' && noteOf(item, p, notes),
+                ).length;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-pressed={item.id === round.id}
+                      onClick={() => {
+                        setRoundId(item.id);
+                        setPointIndex(0);
+                      }}
+                      className={`grid w-full grid-cols-[110px_minmax(0,1fr)_130px] items-center gap-4 border-t border-line px-1 py-3 text-left ${
+                        item.id === round.id ? 'bg-hover' : 'hover:bg-hover'
+                      }`}
+                    >
+                      <span>
+                        <span className="block text-[13px]">Ronda {list.length - i}</span>
+                        <span className="font-mono text-[10px] text-fg-3">
+                          {hhmm(item.startedAt)}–{item.finishedAt ? hhmm(item.finishedAt) : 'agora'}
+                        </span>
+                      </span>
+                      <span className="flex gap-1">
+                        {marks.map((m, k) => (
+                          <span
+                            key={k}
+                            className={`h-3 w-4 ${m === 'achado' ? 'bg-spec-out' : 'bg-band'}`}
+                          />
+                        ))}
+                      </span>
+                      <span className="text-right text-[11px] text-fg-2">
+                        <span className="block text-[12px] text-fg">
+                          {item.finishedAt ? 'concluída' : 'em andamento'}
+                        </span>
+                        {count === 0
+                          ? 'sem achados'
+                          : `${String(count)} achado${count > 1 ? 's' : ''} · ${count - withNote > 0 ? `${String(count - withNote)} sem nota` : 'com nota'}`}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -416,7 +426,7 @@ function PointDetail({
         </span>
       }
       className="min-h-0 flex-1"
-      bodyClassName="flex min-h-0 flex-col overflow-y-auto"
+      bodyClassName="flex min-h-0 flex-col"
     >
       <p className="mb-3 font-mono text-[11px] text-fg-3">
         {point.onlineTag ?? '—'} · ronda de {hhmm(round.startedAt)} · {round.inspector}

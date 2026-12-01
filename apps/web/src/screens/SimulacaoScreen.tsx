@@ -4,6 +4,7 @@ import { changeableTags, type LoopMode, type WhatIfChange } from '@mp1/shared/si
 
 import type { DataGateway } from '../api/gateway';
 import type { WhatIfResponse } from '../api/whatif';
+import { PageHeader } from '../ui/PageHeader';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
 import { Curvas } from './simulacao/Curvas';
@@ -178,54 +179,67 @@ function Simulador({
   const principal = previsao ? ordenar(previsao.principal.variables) : [];
 
   return (
-    <div className="grid h-[calc(100vh-152px)] min-h-[680px] grid-cols-[252px_minmax(0,1fr)_420px] gap-4">
-      <Entrada
-        changes={changes}
-        onChanges={(lista) => {
-          setChanges(lista);
-          setSelected(null);
-        }}
-        mode={mode}
-        onMode={(novo) => {
-          setMode(novo);
-          // a malha pode não existir no outro modo: a cascata separa os papéis
-          const aceitas = new Set(changeableTags(novo));
-          setChanges((lista) => {
-            const sobrou = lista.filter((item) => aceitas.has(item.tag));
-            return sobrou.length > 0 ? sobrou : aberturaDe(null, values);
-          });
-        }}
-        horizonS={horizonS}
-        onHorizon={setHorizonS}
-        values={values}
-        onPreset={(preset: Preset) => {
-          const base = values.get(preset.tag);
-          const variable = processVariable(preset.tag);
-          if (base === undefined || !variable) return;
-          setMode(preset.mode);
-          setChanges([{ tag: preset.tag, value: arredonda(base + preset.delta, variable) }]);
-          setSelected(null);
-        }}
-        onApply={onApply}
+    <>
+      <PageHeader
+        title="Simulação"
+        context={
+          <>
+            <b className="font-mono font-semibold text-fg">{changes.length}</b>{' '}
+            {changes.length === 1 ? 'mudança' : 'mudanças'} · horizonte de{' '}
+            <span className="font-mono">{Math.round(horizonS / 60)}</span> min · malhas em{' '}
+            {mode === 'auto' ? 'automático' : 'manual'}
+          </>
+        }
       />
+      <div className="grid min-h-[680px] grid-cols-[252px_minmax(0,1fr)_420px] gap-4">
+        <Entrada
+          changes={changes}
+          onChanges={(lista) => {
+            setChanges(lista);
+            setSelected(null);
+          }}
+          mode={mode}
+          onMode={(novo) => {
+            setMode(novo);
+            // a malha pode não existir no outro modo: a cascata separa os papéis
+            const aceitas = new Set(changeableTags(novo));
+            setChanges((lista) => {
+              const sobrou = lista.filter((item) => aceitas.has(item.tag));
+              return sobrou.length > 0 ? sobrou : aberturaDe(null, values);
+            });
+          }}
+          horizonS={horizonS}
+          onHorizon={setHorizonS}
+          values={values}
+          onPreset={(preset: Preset) => {
+            const base = values.get(preset.tag);
+            const variable = processVariable(preset.tag);
+            if (base === undefined || !variable) return;
+            setMode(preset.mode);
+            setChanges([{ tag: preset.tag, value: arredonda(base + preset.delta, variable) }]);
+            setSelected(null);
+          }}
+          onApply={onApply}
+        />
 
-      <Curvas
-        principal={principal}
-        comparado={previsao?.comparado?.variables ?? null}
-        modo={previsao?.modo ?? mode}
-        stepS={previsao?.principal.stepS ?? 1}
-        horizonS={previsao?.principal.horizonS ?? horizonS}
-        frase={previsao ? frase(previsao.principal) : 'Calculando a primeira previsão…'}
-        comparar={comparar}
-        onComparar={setComparar}
-        podeComparar={podeComparar}
-        selected={selected}
-        onSelect={setSelected}
-        atualizando={atualizando}
-        erro={erro}
-      />
+        <Curvas
+          principal={principal}
+          comparado={previsao?.comparado?.variables ?? null}
+          modo={previsao?.modo ?? mode}
+          stepS={previsao?.principal.stepS ?? 1}
+          horizonS={previsao?.principal.horizonS ?? horizonS}
+          frase={previsao ? frase(previsao.principal) : 'Calculando a primeira previsão…'}
+          comparar={comparar}
+          onComparar={setComparar}
+          podeComparar={podeComparar}
+          selected={selected}
+          onSelect={setSelected}
+          atualizando={atualizando}
+          erro={erro}
+        />
 
-      <Efeitos variables={principal} selected={selected} onSelect={setSelected} />
-    </div>
+        <Efeitos variables={principal} selected={selected} onSelect={setSelected} />
+      </div>
+    </>
   );
 }

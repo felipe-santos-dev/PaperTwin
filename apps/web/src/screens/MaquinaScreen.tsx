@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 
-import { assetByTag, MP1, type AssetTag } from '@mp1/shared';
+import { assetByTag, monitoredAssets, MP1, type AssetTag } from '@mp1/shared';
 
 import type { DataGateway } from '../api/gateway';
 import { DEFAULT_VIEW, SCENE_VIEWS, viewForAsset, type SceneView } from '../scene/views';
 import type { SceneState } from '../scene/sceneState';
 import { AssetPanel } from '../ui/AssetPanel';
+import { PageHeader } from '../ui/PageHeader';
 import { useAssetDetail, type AssetFetchers } from '../ui/useAssetDetail';
 
 /**
@@ -78,12 +79,17 @@ export function MaquinaScreen({ gateway, assetTag, onSelect }: MaquinaScreenProp
 
   return (
     <>
+      <PageHeader
+        title="Máquina"
+        context={
+          <>
+            cena navegável, gerada do modelo declarativo ·{' '}
+            <b className="font-mono font-semibold text-fg">{MP1.sections.length}</b> seções ·{' '}
+            <span className="font-mono">{monitoredAssets(MP1).length}</span> ativos medidos
+          </>
+        }
+      />
       <header className="mb-3 flex items-center gap-4">
-        <h1 className="text-[17px] font-semibold">Máquina</h1>
-        <span className="text-[12px] text-fg-2">
-          cena navegável · gerada do modelo declarativo ·{' '}
-          <span className="font-mono text-fg">{MP1.sections.length}</span> seções
-        </span>
         <button
           type="button"
           onClick={() => {
@@ -151,7 +157,7 @@ export function MaquinaScreen({ gateway, assetTag, onSelect }: MaquinaScreenProp
         </div>
 
         {selected && (
-          <div className="w-96 shrink-0 overflow-auto border-l border-line pl-4 max-lg:w-full max-lg:border-l-0 max-lg:pl-0">
+          <div className="w-96 shrink-0 border-l border-line pl-4 max-lg:w-full max-lg:border-l-0 max-lg:pl-0">
             <AssetPanel
               asset={selected}
               data={assetData}

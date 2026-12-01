@@ -19,8 +19,11 @@ import {
   timelineEvents,
   type Window,
 } from './turno/derive';
+import { PageHeader } from '../ui/PageHeader';
+import { PageSection } from '../ui/SectionTitle';
+import { Seg } from '../ui/Seg';
 import { ActiveAlarms, Handover, handoverItems, Scoreboard, standingAlarms } from './turno/Support';
-import { Timeline, type TimelineWindow } from './turno/Timeline';
+import { Timeline, WINDOW_LABEL, type TimelineWindow } from './turno/Timeline';
 
 /**
  * Turno — o que aconteceu, onde estamos e o que fica para o próximo.
@@ -252,46 +255,99 @@ function ShiftBody({
         });
 
         return (
-          <div className="flex flex-col gap-4">
-            <Timeline
-              window={window}
-              now={now}
-              mode={mode}
-              onMode={onMode}
-              unavailable={gateway.kind === 'demo' ? ['24h', '3turnos'] : []}
-              speed={speedSeries}
-              speedScale={{
-                min: speedVar?.min ?? 1200,
-                max: speedVar?.max ?? 1300,
-                target: speedVar?.target ?? null,
-              }}
-              prod={prodWin}
-              reels={data.reels.reels}
-              holds={data.holds.holds}
-              events={events}
-              onOpenReel={onSelectReel}
-              onOpenTag={onOpenTag}
-              onOpenBreak={onOpenBreak}
+          <>
+            {/*
+              O cabeçalho é da tela, e os números dele são do turno.
+
+              Janela, quanto já correu e a entrega: é o que alguém pergunta ao
+              abrir a tela, e é o que estava espalhado entre o `aside` do placar
+              e a barra superior. O segmentado da janela veio do `aside` da
+              linha do tempo: ele manda na tela inteira, não só naquele painel.
+            */}
+            <PageHeader
+              title={`Turno ${shift.letter}`}
+              context={
+                <>
+                  {hhmm(new Date(shiftWin.from).toISOString())}–
+                  {hhmm(new Date(shiftWin.to).toISOString())} ·{' '}
+                  <b className="font-mono font-semibold text-fg">{Math.round(elapsedMin)}</b> de{' '}
+                  <span className="font-mono">
+                    {Math.round((shiftWin.to - shiftWin.from) / 60_000)}
+                  </span>{' '}
+                  min · entrega às {hhmm(new Date(shiftWin.to).toISOString())}
+                </>
+              }
+              index={[
+                { id: 't-agora', label: 'Agora' },
+                { id: 't-apoio', label: 'Placar e passagem' },
+              ]}
+              actions={
+                <Seg
+                  label="Janela"
+                  value={mode}
+                  onChange={onMode}
+                  options={(Object.keys(WINDOW_LABEL) as TimelineWindow[]).map((item) => ({
+                    value: item,
+                    label: WINDOW_LABEL[item],
+                    disabled: gateway.kind === 'demo' && item !== 'turno',
+                    title:
+                      gateway.kind === 'demo' && item !== 'turno'
+                        ? 'O instantâneo de demonstração tem só o turno em curso.'
+                        : WINDOW_LABEL[item],
+                  }))}
+                />
+              }
             />
-            <div className="grid h-88 grid-cols-3 gap-4">
-              <Scoreboard
-                prod={prodShift}
-                breaks={shiftBreaks.length}
-                breakMinutes={breakMinutes}
-                scrap={scrap(shiftReels, shiftBreaks, prodSeries, prodShift.nowT, now)}
-                elapsedMin={elapsedMin}
-                totalMin={(shiftWin.to - shiftWin.from) / 60_000}
-                until={hhmm(new Date(until).toISOString())}
-              />
-              <ActiveAlarms
-                alarms={standingAlarms(data.alarms.alarms, data.fixed.alarms)}
-                values={pv}
+            <PageSection id="t-agora">
+              <Timeline
+                window={window}
                 now={now}
-                onOpen={onOpenTag}
+                mode={mode}
+                onMode={onMode}
+                unavailable={gateway.kind === 'demo' ? ['24h', '3turnos'] : []}
+                speed={speedSeries}
+                speedScale={{
+                  min: speedVar?.min ?? 1200,
+                  max: speedVar?.max ?? 1300,
+                  target: speedVar?.target ?? null,
+                }}
+                prod={prodWin}
+                reels={data.reels.reels}
+                holds={data.holds.holds}
+                events={events}
+                onOpenReel={onSelectReel}
+                onOpenTag={onOpenTag}
+                onOpenBreak={onOpenBreak}
               />
-              <Handover items={items} deliverAt={hhmm(new Date(shiftWin.to).toISOString())} />
-            </div>
-          </div>
+            </PageSection>
+            <PageSection id="t-apoio">
+              {/*
+              `min-h-88`, e não `h-88`.
+
+              Com altura travada em 352 px e sem rolagem própria (a regra "só a
+              página rola"), a lista de alarmes que não cabia **transbordava** e
+              ia desenhar por cima da legenda "Barras: faixa operacional…" no
+              rodapé do painel. Clipar ou sobrepor são as duas saídas erradas; a
+              terceira é o painel crescer e a página rolar.
+            */}
+              <div className="grid min-h-88 grid-cols-3 gap-4">
+                <Scoreboard
+                  prod={prodShift}
+                  breaks={shiftBreaks.length}
+                  breakMinutes={breakMinutes}
+                  scrap={scrap(shiftReels, shiftBreaks, prodSeries, prodShift.nowT, now)}
+                  elapsedMin={elapsedMin}
+                />
+                <ActiveAlarms
+                  alarms={standingAlarms(data.alarms.alarms, data.fixed.alarms)}
+                  values={pv}
+                  now={now}
+                  onOpen={onOpenTag}
+                />
+                <Handover items={items} deliverAt={hhmm(new Date(shiftWin.to).toISOString())} />
+              </div>
+            </PageSection>
+          </>
         );
       }}
     </ResourceState>

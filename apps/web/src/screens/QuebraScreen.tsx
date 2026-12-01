@@ -3,6 +3,8 @@ import { assetByTag, MP1, type MaintenanceNote, type WebBreak } from '@mp1/share
 
 import type { DataGateway } from '../api/gateway';
 import type { BreakReplayView } from '../api/process';
+import { hhmm } from '../ui/format';
+import { PageHeader } from '../ui/PageHeader';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
 import { Linha } from './quebra/Linha';
@@ -143,44 +145,57 @@ function Replay({
   });
 
   return (
-    <div className="grid h-[calc(100vh-152px)] min-h-[720px] grid-cols-[minmax(0,1fr)_388px] grid-rows-[minmax(0,1fr)_340px] gap-4">
-      <Linha
-        view={view}
-        cursorS={cursorS}
-        onCursor={(valor) => {
-          setCursorS(valor);
-          setTocando(false);
-        }}
-        tocando={tocando}
-        onTocar={(valor) => {
-          // recomeçar do início quando a reprodução já chegou ao fim
-          if (valor && cursorS >= janela) setCursorS(0);
-          setTocando(valor);
-        }}
-        velocidade={velocidade}
-        velocidades={VELOCIDADES}
-        onVelocidade={setVelocidade}
-        escolhida={escolhida}
-        onEscolher={setEscolhida}
+    <>
+      <PageHeader
+        title="Replay de quebra"
+        context={
+          <>
+            quebra às{' '}
+            <b className="font-mono font-semibold text-fg">{hhmm(view.webBreak.startedAt)}</b> ·{' '}
+            {view.webBreak.section} · {view.webBreak.probableCause} · janela de{' '}
+            <span className="font-mono">{Math.round(view.replay.windowS / 60)}</span> min
+          </>
+        }
       />
+      <div className="grid min-h-[720px] grid-cols-[minmax(0,1fr)_388px] grid-rows-[520px_minmax(340px,auto)] gap-4">
+        <Linha
+          view={view}
+          cursorS={cursorS}
+          onCursor={(valor) => {
+            setCursorS(valor);
+            setTocando(false);
+          }}
+          tocando={tocando}
+          onTocar={(valor) => {
+            // recomeçar do início quando a reprodução já chegou ao fim
+            if (valor && cursorS >= janela) setCursorS(0);
+            setTocando(valor);
+          }}
+          velocidade={velocidade}
+          velocidades={VELOCIDADES}
+          onVelocidade={setVelocidade}
+          escolhida={escolhida}
+          onEscolher={setEscolhida}
+        />
 
-      <Variaveis
-        view={view}
-        cursorS={cursorS}
-        jáDesviaram={jáDesviaram}
-        escolhida={escolhida}
-        onEscolher={setEscolhida}
-        onOpenTag={onOpenTag}
-      />
+        <Variaveis
+          view={view}
+          cursorS={cursorS}
+          jáDesviaram={jáDesviaram}
+          escolhida={escolhida}
+          onEscolher={setEscolhida}
+          onOpenTag={onOpenTag}
+        />
 
-      <Local
-        webBreak={view.webBreak}
-        pattern={view.pattern}
-        notas={notasDaSeção}
-        onOpenNote={onOpenNote}
-        className="col-span-2"
-      />
-    </div>
+        <Local
+          webBreak={view.webBreak}
+          pattern={view.pattern}
+          notas={notasDaSeção}
+          onOpenNote={onOpenNote}
+          className="col-span-2"
+        />
+      </div>
+    </>
   );
 }
 

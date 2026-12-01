@@ -14,6 +14,7 @@ import type { DataGateway } from '../api/gateway';
 import { BearingBar, TemperatureBar } from '../ui/BearingBar';
 import { Sparkline } from '../ui/chart/Sparkline';
 import { num } from '../ui/format';
+import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
@@ -131,15 +132,34 @@ export function MancaisScreen({
         const sugestão = current
           ? (suggestions.find((item) => item.assetTag === current.assetTag) ?? null)
           : null;
+        const naZona = (zone: IsoZone) => rows.filter((row) => row.zone === zone).length;
         return (
-          <div className="grid h-[calc(100vh-152px)] min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-            <Ranking
-              gateway={gateway}
-              rows={rows}
-              selected={current?.assetTag ?? null}
-              onSelect={onSelect}
+          <>
+            <PageHeader
+              title="Mancais"
+              context={
+                <>
+                  <b className="font-mono font-semibold text-fg">{rows.length}</b> mancais ·{' '}
+                  <span className="font-mono">{naZona('B')}</span> em B ·{' '}
+                  <span className={`font-mono ${naZona('C') > 0 ? 'text-alarm-3' : ''}`}>
+                    {naZona('C')}
+                  </span>{' '}
+                  em C ·{' '}
+                  <span className={`font-mono ${naZona('D') > 0 ? 'text-alarm-1' : ''}`}>
+                    {naZona('D')}
+                  </span>{' '}
+                  em D
+                </>
+              }
             />
-            {/*
+            <div className="grid min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
+              <Ranking
+                gateway={gateway}
+                rows={rows}
+                selected={current?.assetTag ?? null}
+                onSelect={onSelect}
+              />
+              {/*
               Com o cartão, a coluna rola sozinha em vez de espremer o mapa.
 
               Três painéis numa coluna que cabia em dois: ou o mapa 2D encolhe
@@ -148,37 +168,49 @@ export function MancaisScreen({
               a moldura fica parada — e é a única em que o mapa continua
               legível nas duas larguras.
             */}
-            <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-              {current ? (
-                <BearingDetail
-                  key={current.assetTag}
-                  gateway={gateway}
-                  row={current}
-                  rounds={rounds}
-                  notes={notes}
-                  className="h-[470px] shrink-0"
+              <div className="flex min-w-0 flex-col gap-4">
+                {current ? (
+                  <BearingDetail
+                    key={current.assetTag}
+                    gateway={gateway}
+                    row={current}
+                    rounds={rounds}
+                    notes={notes}
+                    className="h-[470px] shrink-0"
+                  />
+                ) : null}
+                {sugestão ? (
+                  <Sugestao
+                    key={sugestão.id}
+                    gateway={gateway}
+                    suggestion={sugestão}
+                    onOpenTag={onOpenTag}
+                    onOpenNote={onOpenNote}
+                    onDecided={data.reload}
+                    className="shrink-0"
+                  />
+                ) : null}
+                <MachinePanel
+                  rows={rows}
+                  selected={current?.assetTag ?? null}
+                  onSelect={onSelect}
+                  zones={zones}
+                  /*
+                  Altura definida nos dois casos, e nao `flex-1`.
+
+                  `flex-1` numa coluna que a janela media funcionava; numa
+                  coluna de altura livre, nao: o painel pede a altura do
+                  conteudo, o conteudo e uma cena que mede a altura do painel, e
+                  os dois se empurram. Medido: o canvas da cena chegou a
+                  **5.072 px** de altura, com a pagina rolando 2.820 px e os
+                  mancais todos fora da janela. Com altura definida o laco nao
+                  existe, e e a pagina que rola.
+                */
+                  className={sugestão ? 'h-[340px] shrink-0' : 'h-[430px] shrink-0'}
                 />
-              ) : null}
-              {sugestão ? (
-                <Sugestao
-                  key={sugestão.id}
-                  gateway={gateway}
-                  suggestion={sugestão}
-                  onOpenTag={onOpenTag}
-                  onOpenNote={onOpenNote}
-                  onDecided={data.reload}
-                  className="shrink-0"
-                />
-              ) : null}
-              <MachinePanel
-                rows={rows}
-                selected={current?.assetTag ?? null}
-                onSelect={onSelect}
-                zones={zones}
-                className={sugestão ? 'h-[340px] shrink-0' : 'min-h-0 flex-1'}
-              />
+              </div>
             </div>
-          </div>
+          </>
         );
       }}
     </ResourceState>
@@ -202,7 +234,6 @@ function Ranking({
   const [all, setAll] = useState(false);
   const shortList = useMemo(() => visible(rows), [rows]);
   const shown = all ? rows : shortList;
-  const count = (zone: IsoZone) => rows.filter((row) => row.zone === zone).length;
   const hidden = rows.length - shortList.length;
 
   return (
@@ -210,20 +241,15 @@ function Ranking({
       help="mancais.ranking"
       title={<span className="text-[16px]">Mancais por severidade</span>}
       label="Mancais por severidade"
-      context={
-        <span>
-          <span className="font-mono text-fg">{rows.length}</span> mancais ·{' '}
-          <span className="font-mono text-fg">{count('B')}</span> em B ·{' '}
-          <span className={`font-mono ${count('C') > 0 ? 'text-alarm-3' : 'text-fg'}`}>
-            {count('C')}
-          </span>{' '}
-          em C ·{' '}
-          <span className={`font-mono ${count('D') > 0 ? 'text-alarm-1' : 'text-fg'}`}>
-            {count('D')}
-          </span>{' '}
-          em D · velocidade RMS 10–1.000 Hz
-        </span>
-      }
+      /*
+        A contagem por zona subiu para o cabeçalho da tela.
+
+        "98 mancais · 53 em B · 0 em C · 1 em D" é o retrato da tela inteira, não
+        deste painel — o detalhe ao lado e o mapa embaixo falam dos mesmos 98. No
+        cabeçalho ela é lida uma vez; aqui, era lida de novo a cada painel.
+      */
+      context="velocidade RMS 10–1.000 Hz"
+
       bodyClassName="flex min-h-0 flex-col"
     >
       <div
@@ -245,7 +271,7 @@ function Ranking({
           <span role="columnheader" />
           <span role="columnheader">janela da API</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1">
           {shown.map((row) => (
             <Row
               key={row.assetTag}

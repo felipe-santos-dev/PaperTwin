@@ -6,7 +6,8 @@ import type { QualityReport, ReelView } from '../api/process';
 import { fraction, linear } from '../ui/chart/scale';
 import { seriesOf, type Point } from '../ui/chart/series';
 import { hhmm, num } from '../ui/format';
-import { Illustrative, Panel } from '../ui/Panel';
+import { PageHeader } from '../ui/PageHeader';
+import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { digits } from '../ui/tagScale';
 import { useResource } from '../ui/useResource';
@@ -148,33 +149,50 @@ function LabView({
   );
   const spec = lab.specs.find((s) => s.tag === selected) ?? lab.specs[0];
 
+  const células = rows.flatMap((reel) => lab.specs.map((item) => cellOf(item, reel, lab.results)));
+  const fora = células.filter((c) => c.state === 'fora').length;
+  const limite = células.filter((c) => c.state === 'limite').length;
+
   return (
-    <div className="grid h-[calc(100vh-152px)] min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
-      <Matrix
-        rows={rows}
-        specs={lab.specs}
-        results={lab.results}
-        holds={holds}
-        measured={quality ? TENSILE_TAG : null}
-        selected={spec?.tag ?? ''}
-        onSelect={setSelected}
+    <>
+      <PageHeader
+        title="Laboratório"
+        context={
+          <>
+            últimas <b className="font-mono font-semibold text-fg">{rows.length}</b> jumbos ·{' '}
+            <span className="font-mono text-spec-out">{fora}</span> fora ·{' '}
+            <span className="font-mono text-spec-edge-fg">{limite}</span> no limite ·{' '}
+            <span className="font-mono">{lab.specs.length}</span> ensaios
+          </>
+        }
       />
-      <div className="flex min-h-0 flex-col gap-4">
-        {quality && selected === TENSILE_TAG ? (
-          <SensorVirtual quality={quality} className="h-[340px] shrink-0" />
-        ) : spec ? (
-          <Chart spec={spec} results={lab.results} className="h-[340px] shrink-0" />
-        ) : null}
-        <Queue reels={reels} specs={lab.specs} results={lab.results} holds={holds} now={now} />
-        <LabVsQcs
+      <div className="grid min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
+        <Matrix
           rows={rows}
-          results={lab.results}
           specs={lab.specs}
-          ash={ash}
-          className="min-h-0 flex-1"
+          results={lab.results}
+          holds={holds}
+          measured={quality ? TENSILE_TAG : null}
+          selected={spec?.tag ?? ''}
+          onSelect={setSelected}
         />
+        <div className="flex min-h-0 flex-col gap-4">
+          {quality && selected === TENSILE_TAG ? (
+            <SensorVirtual quality={quality} className="min-h-[340px] shrink-0" />
+          ) : spec ? (
+            <Chart spec={spec} results={lab.results} className="min-h-[340px] shrink-0" />
+          ) : null}
+          <Queue reels={reels} specs={lab.specs} results={lab.results} holds={holds} now={now} />
+          <LabVsQcs
+            rows={rows}
+            results={lab.results}
+            specs={lab.specs}
+            ash={ash}
+            className="min-h-0 flex-1"
+          />
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -206,9 +224,6 @@ function Matrix({
   readonly selected: string;
   readonly onSelect: (tag: string) => void;
 }) {
-  const cells = rows.flatMap((reel) => specs.map((spec) => cellOf(spec, reel, results)));
-  const out = cells.filter((c) => c.state === 'fora').length;
-  const edge = cells.filter((c) => c.state === 'limite').length;
   const holdOf = new Map(holds.map((h) => [h.reelNumber, h]));
   const grid = { gridTemplateColumns: `112px repeat(${String(specs.length)}, minmax(0, 1fr))` };
 
@@ -217,37 +232,24 @@ function Matrix({
       help="laboratorio.matriz"
       title={<span className="text-[16px]">Bobinas × ensaios</span>}
       label="Bobinas × ensaios"
-      context={
-        <span>
-          últimas <span className="font-mono text-fg">{rows.length}</span> jumbos ·{' '}
-          <span className="font-mono text-spec-out">{out}</span> fora ·{' '}
-          <span className="font-mono text-spec-edge-fg">{edge}</span> no limite · clique numa coluna
-          para a carta de controle
-        </span>
-      }
+      // as contagens subiram para o cabeçalho da tela; aqui fica o que fazer
+      context="clique numa coluna para a carta de controle"
       aside={
         measured ? (
-          <span className="flex min-w-0 items-center gap-2">
-            {/*
-              O chip do ensaio medido cede; o selo de procedência, não.
+          /*
+            O chip do ensaio medido corta com reticencias.
 
-              Os dois eram `inline-flex` sem encolher, e em 1280 px o par
-              passava 34 px da borda do painel e subia por cima do "?". O chip
-              tem `title`, então cortar com reticências não esconde informação.
-            */}
-            <span
-              title={`${measured} medido`}
-              className="min-w-0 truncate border border-band px-1.5 py-0.5 text-[11px] text-fg-2"
-            >
-              {measured} medido
-            </span>
-            <Illustrative
-              title={`Os outros ensaios são dado fixo de demonstração, ancorado nas bobinas reais. ${measured} vem da API: amostra por bobina, com laudo.`}
-            />
+            Ele era `inline-flex` sem encolher, e em 1280 px passava da borda do
+            painel e subia por cima do "?". O chip tem `title`, entao cortar com
+            reticencias nao esconde informacao.
+          */
+          <span
+            title={`${measured} medido`}
+            className="min-w-0 truncate border border-band px-1.5 py-0.5 text-[11px] text-fg-2"
+          >
+            {measured} medido
           </span>
-        ) : (
-          <Illustrative title="Resultados de laboratório: dado fixo de demonstração, ancorado nas bobinas reais." />
-        )
+        ) : null
       }
       bodyClassName="flex min-h-0 flex-col"
     >
@@ -298,7 +300,7 @@ function Matrix({
             </button>
           ))}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
           {rows.map((reel) => {
             const hold = holdOf.get(reel.number);
             const chip = hold
@@ -419,7 +421,6 @@ function Chart({
           </span>
         </span>
       }
-      aside={<Illustrative />}
       className={className}
       bodyClassName="flex min-h-0 flex-col"
     >
@@ -651,11 +652,7 @@ function Queue({
     <Panel
       help="laboratorio.fila"
       title="Ensaios em atraso e na fila"
-      aside={
-        <span className="flex items-center gap-2">
-          tempo decorrido × prazo <Illustrative />
-        </span>
-      }
+      aside="tempo decorrido × prazo"
       className="shrink-0"
     >
       <ul>
@@ -745,11 +742,10 @@ function LabVsQcs({
               bobina <span className="font-mono">{latest}</span> · Δ das últimas {rows.length}
             </span>
           ) : null}
-          <Illustrative title="QCS: média real da bobina. Laboratório: dado fixo. Fontes diferentes, marcadas." />
         </span>
       }
       className={className}
-      bodyClassName="flex min-h-0 flex-col overflow-y-auto"
+      bodyClassName="flex min-h-0 flex-col"
     >
       <div className="grid grid-cols-[minmax(0,110px)_minmax(0,1fr)_64px_minmax(0,150px)] gap-x-4 pb-1 text-[10px] text-fg-3">
         <span />

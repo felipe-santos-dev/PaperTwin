@@ -80,7 +80,30 @@ export function coalesce<T>(
   run: (signal: AbortSignal) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const joined = inflight.get(key);
+  /**
+   * Ninguém se junta a um pedido que já está morrendo.
+   *
+   * Esta é a causa do "signal is aborted without reason" que o site no Pages
+   * mostrava, e a sequência é esta, em `StrictMode`:
+   *
+   * 1. o efeito 1 assina a chave e `waiters` vai a 1;
+   * 2. o efeito 1 desmonta, `waiters` cai a 0 e `entry.controller.abort()`
+   *    dispara — o pedido está condenado;
+   * 3. o React monta o efeito 2, que chama `coalesce` com a **mesma** chave; a
+   *    entrada ainda está no mapa, porque o `finally` que a apaga só roda um
+   *    microtique depois;
+   * 4. o efeito 2 se junta à promessa condenada e recebe a rejeição do aborto —
+   *    com o sinal **dele** não abortado. `useResource` não reconhece aquilo
+   *    como desistência, cai no `.catch` e mostra a mensagem crua do
+   *    `DOMException`: "signal is aborted without reason".
+   *
+   * Olhar o controlador fecha a janela: entrada abortada é entrada que não
+   * serve mais, e o lugar dela é uma entrada nova. A velha continua no mapa por
+   * um microtique, mas o `if (inflight.get(key) === fresh)` do `finally` já
+   * impede que ela apague a nova ao terminar.
+   */
+  const existing = inflight.get(key);
+  const joined = existing && !existing.controller.signal.aborted ? existing : undefined;
   const entry: Entry =
     joined ??
     (() => {
@@ -113,6 +136,15 @@ export function coalesce<T>(
     return entry.promise as Promise<T>;
   }
 
+  /**
+   * Quem já desistiu antes de chamar também não entra na conta.
+   *
+   * Antes, este caminho devolvia a promessa **sem** incrementar `waiters`: um
+   * interessado recebia um pedido que a contabilidade considerava sem dono, e
+   * bastava outro desistir para o pedido dele morrer junto. Agora ele recebe a
+   * promessa e pronto — não incrementa, porque não vai decrementar, e não
+   * aborta nada, porque não é dono de nada.
+   */
   if (signal.aborted) return entry.promise as Promise<T>;
 
   entry.waiters += 1;

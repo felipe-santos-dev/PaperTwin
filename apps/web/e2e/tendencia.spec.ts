@@ -202,13 +202,19 @@ test('em 1920 não sobra "+N": todas cabem', async ({ page }) => {
 });
 
 /**
- * A coluna SP mostrava "–" em toda malha, inclusive nas que têm setpoint.
+ * O setpoint das malhas chega à tela, e a tabela o diz na barra de faixa.
  *
  * Era falta de dado na API: a rota de valores mandava `setpoint: null` fixo,
  * sem perguntar ao motor — que sabe, inclusive o que a cascata escreve na
- * escrava.
+ * escrava. O teste existe por causa disso, e continua existindo.
+ *
+ * Mudou **onde** o número aparece. A fase 3 juntou as seis colunas da tabela
+ * nas quatro do layout novo, e o SP perdeu a coluna de número: ele já estava na
+ * barra, como o triângulo, e em número aparecia duas vezes na mesma linha. O
+ * rótulo acessível da barra é onde o valor fica dito por extenso — para quem usa
+ * leitor de tela e para este teste.
  */
-test('a coluna SP traz o setpoint das malhas', async ({ page }) => {
+test('o setpoint das malhas chega à barra de faixa e ao formulário', async ({ page }) => {
   await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
   await page.goto('/#processo');
 
@@ -216,9 +222,9 @@ test('a coluna SP traz o setpoint das malhas', async ({ page }) => {
   await expect(tabela).toBeVisible({ timeout: 60_000 });
 
   const linha = tabela.getByRole('row').filter({ hasText: 'FIC-105' }).first();
-  const células = linha.getByRole('cell');
-  // Variável · Faixa · PV · SP · Malha · Última 1 h
-  await expect(células.nth(3)).toHaveText(/\d/);
+  // Variável · Faixa · PV · Última 1 h
+  await expect(linha.getByRole('cell')).toHaveCount(4);
+  await expect(linha.getByRole('img', { name: /SP \d/ })).toBeVisible();
 
   const setpoint = page.getByRole('region', { name: 'Alteração de setpoint' });
   await expect(setpoint.getByText('SP atual').locator('..')).toHaveText(/\d/);

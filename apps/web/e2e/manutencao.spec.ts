@@ -128,8 +128,23 @@ test('a nota aberta do mancal em zona D pede parada', async ({ page }) => {
 test('a passagem de turno lista a decisão parada', async ({ page }) => {
   await page.goto('/#turno');
 
-  const passagem = page.getByRole('region', { name: 'Pendências da passagem de turno' });
+  /*
+    A passagem vive dentro de "Precisa de atenção".
+
+    Na fase 3 os painéis "Alarmes ativos" e "Passagem de turno" viraram um só,
+    com dois grupos dentro: a pergunta de quem assume o turno é uma só. As
+    pendências de manutenção entram depois das do laboratório e da ronda, e o
+    grupo mostra as cinco primeiras — então o teste abre o "ver todas ›" antes
+    de procurar. O que ele cobra não mudou: a decisão parada aparece na
+    passagem, e a do mancal que já tem nota aberta não.
+  */
+  const passagem = page.getByRole('region', { name: 'Precisa de atenção' });
   await expect(passagem).toBeVisible({ timeout: 60_000 });
+
+  // "todas" é o rótulo do grupo das pendências; o dos alarmes é "todos"
+  const verTodas = passagem.getByRole('button', { name: /^ver todas ›/ });
+  if ((await verTodas.count()) > 0) await verTodas.click();
+
   // a decisão parada é a do mancal sem nota aberta
   await expect(passagem.getByText('Decidir a nota sugerida do mancal CS36 LC')).toBeVisible();
   await expect(passagem.getByText('Decidir a nota sugerida do mancal CS23 LC')).toHaveCount(0);

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { WebBreak } from '@mp1/shared';
+import type { Round, WebBreak } from '@mp1/shared';
 
-import type { ReelView } from '../api/process';
+import type { ReelHold } from '../api/fixtures';
+import type { ReelView, ShiftDetail } from '../api/process';
 import { breakMarks, merge, outRuns } from './bobinas/derive';
 import { cellOf, controlChart, stateOf } from './laboratorio/derive';
 import { rank, visible, zoneOf } from './mancais/derive';
@@ -12,8 +13,11 @@ import {
   coveredFrom,
   lanes,
   production,
+  reelTally,
   scrap,
+  shiftScore,
   timeEfficiencyPct,
+  timelineEvents,
   type Point,
 } from './turno/derive';
 
@@ -77,6 +81,208 @@ describe('refugo', () => {
     expect(result.segregatedT).toBe(9);
     expect(result.breakT).toBeCloseTo(15, 6); // 20 min × 45 t/h
     expect(result.pct).toBeCloseTo(((9 + 15) / 135) * 100, 6);
+  });
+});
+
+/**
+ * A comparação entre turnos, e o corte que a faz valer.
+ *
+ * O ponto do bloco "Últimos turnos" é o recorte: às 18:00, o turno em curso tem
+ * 240 min e o de ontem tem 480. Sem cortar os dois no mesmo minuto, a
+ * comparação diz só que um turno inteiro produz mais que meio turno.
+ */
+describe('placar de turno no mesmo intervalo', () => {
+  const ID = 'T-em-curso';
+
+  const detalhe = (
+    startedAt: string,
+    endedAt: string | null,
+    reels: readonly Partial<ReelView>[],
+    breaks: readonly Partial<WebBreak>[] = [],
+    id = ID,
+  ): ShiftDetail =>
+    ({
+      shift: {
+        id,
+        letter: 'B',
+        operationDate: '2026-06-15',
+        startedAt,
+        endedAt,
+        operator: 'turno B',
+        productionT: 0,
+        efficiencyPct: 0,
+        handover: [],
+      },
+      reels,
+      webBreaks: breaks,
+      gradeChanges: [],
+      rounds: [],
+    }) as unknown as ShiftDetail;
+
+  const bobina = (
+    minuto: number,
+    weightT: number,
+    disposition = 'aprovada',
+  ): Partial<ReelView> => ({
+    number: minuto,
+    startedAt: new Date(T0).toISOString(),
+    endedAt: new Date(T0 + minuto * 60_000).toISOString(),
+    weightT,
+    disposition: disposition as ReelView['disposition'],
+  });
+
+  it('só conta as bobinas que fecharam dentro da janela', () => {
+    const detail = detalhe(new Date(T0).toISOString(), null, [
+      bobina(50, 45),
+      bobina(100, 45),
+      // esta fecha depois do corte de 120 min, e não entra
+      bobina(200, 45),
+    ]);
+
+    expect(shiftScore(detail, 120, ID).productionT).toBe(90);
+    expect(shiftScore(detail, 240, ID).productionT).toBe(135);
+  });
+
+  it('a quebra que invade o corte conta só até ele', () => {
+    const detail = detalhe(
+      new Date(T0).toISOString(),
+      null,
+      [bobina(50, 45)],
+      [
+        {
+          id: 'Q1',
+          startedAt: new Date(T0 + 110 * 60_000).toISOString(),
+          endedAt: new Date(T0 + 150 * 60_000).toISOString(),
+        },
+      ],
+    );
+
+    // 10 min dos 40 da quebra caem dentro dos 120 min
+    expect(shiftScore(detail, 120, ID).efficiencyPct).toBeCloseTo(timeEfficiencyPct(120, 10), 6);
+    expect(shiftScore(detail, 120, ID).breaks).toBe(1);
+  });
+
+  it('o refugo é a massa segregada sobre a massa fechada', () => {
+    const detail = detalhe(new Date(T0).toISOString(), null, [
+      bobina(30, 45),
+      bobina(60, 5, 'segregada'),
+    ]);
+
+    expect(shiftScore(detail, 120, ID).scrapPct).toBeCloseTo((5 / 50) * 100, 6);
+  });
+
+  it('turno sem bobina fechada não tem refugo de infinito', () => {
+    const detail = detalhe(new Date(T0).toISOString(), null, []);
+    expect(shiftScore(detail, 120, ID).scrapPct).toBe(0);
+    expect(shiftScore(detail, 120, ID).productionT).toBe(0);
+  });
+
+  /**
+   * O turno em curso é o da tela, não o que está sem `endedAt`.
+   *
+   * No instantâneo de demonstração os **dois** turnos vêm sem fim: a simulação
+   * nunca fechou o turno A. Pela ausência de fim os dois seriam "em curso", os
+   * dois ficariam azuis e a comparação não teria referência nenhuma.
+   */
+  it('o turno em curso é o que a tela está mostrando', () => {
+    const emCurso = detalhe(new Date(T0).toISOString(), null, []);
+    const anterior = detalhe(new Date(T0 - 8 * H).toISOString(), null, [], [], 'T-anterior');
+
+    expect(shiftScore(emCurso, 60, ID).current).toBe(true);
+    expect(shiftScore(anterior, 60, ID).current).toBe(false);
+  });
+});
+
+describe('bobinas do turno', () => {
+  const reels = [
+    { number: 1, endedAt: 'x', disposition: 'aprovada' },
+    { number: 2, endedAt: 'x', disposition: 'rebaixada' },
+    { number: 3, endedAt: 'x', disposition: 'segregada' },
+    // a em formação não fechou, e não conta em nada
+    { number: 4, endedAt: null, disposition: null },
+  ] as unknown as ReelView[];
+
+  it('conta as fechadas, e a retenção só vale para bobina do turno', () => {
+    const holds = [
+      { reelNumber: 1, status: 'retida' },
+      // esta é de outro turno: não está na lista de bobinas
+      { reelNumber: 99, status: 'retida' },
+    ] as unknown as ReelHold[];
+
+    expect(reelTally(reels, holds)).toEqual({
+      closed: 3,
+      held: 1,
+      downgraded: 1,
+      segregated: 1,
+    });
+  });
+});
+
+/**
+ * A ronda virou evento, e entra duas vezes: início e conclusão.
+ *
+ * O registro de eventos filtra por tipo, e "ronda" é um dos chips. Uma ronda
+ * que aparecesse na tabela sem aparecer na linha do tempo seriam duas listas de
+ * eventos do mesmo turno, cada uma com o seu recorte.
+ */
+describe('eventos de ronda', () => {
+  const janela = { from: T0, to: T0 + 8 * H };
+  const ronda = (finishedAt: string | null, achados: number): Round =>
+    ({
+      id: 'RD-1',
+      shiftId: 'T',
+      startedAt: new Date(T0 + H).toISOString(),
+      finishedAt,
+      inspector: 'J. Silva',
+      points: Array.from({ length: 6 }, (_, i) => ({
+        assetTag: `MP1-SEC-G4-CS${String(20 + i)}-MLC`,
+        fieldTempC: 60,
+        noise: i < achados ? 'anormal' : 'normal',
+        leak: 'nenhum',
+        note: null,
+        onlineTag: null,
+        onlineValue: null,
+      })),
+    }) as unknown as Round;
+
+  const base = {
+    window: janela,
+    now: T0 + 8 * H,
+    breaks: [],
+    grades: [],
+    setpoints: [],
+    alarms: [],
+    fixedAlarms: [],
+    holds: [],
+  };
+
+  it('ronda concluída dá dois eventos, com os achados no fim', () => {
+    const events = timelineEvents({
+      ...base,
+      rounds: [ronda(new Date(T0 + 2 * H).toISOString(), 1)],
+    }).filter((event) => event.kind === 'ronda');
+
+    expect(events).toHaveLength(2);
+    expect(events[0]?.title).toMatch(/iniciada · 6 pontos/);
+    expect(events[1]?.title).toMatch(/concluída · 1 achado$/);
+    expect(events[1]?.source).toBe('J. Silva');
+  });
+
+  it('ronda em andamento dá só o início', () => {
+    const events = timelineEvents({ ...base, rounds: [ronda(null, 0)] }).filter(
+      (event) => event.kind === 'ronda',
+    );
+
+    expect(events).toHaveLength(1);
+  });
+
+  it('ronda sem achado diz que não houve achado', () => {
+    const events = timelineEvents({
+      ...base,
+      rounds: [ronda(new Date(T0 + 2 * H).toISOString(), 0)],
+    }).filter((event) => event.kind === 'ronda');
+
+    expect(events[1]?.title).toMatch(/nenhum achado/);
   });
 });
 

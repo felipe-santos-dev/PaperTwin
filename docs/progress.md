@@ -4589,3 +4589,425 @@ apps/web/e2e/sem-api.spec.ts
 apps/web/e2e/tendencia.spec.ts
 docs/progress.md
 ```
+
+## Telas 1 a 4 no layout novo — Fase 3
+
+As quatro primeiras telas foram redesenhadas: Turno, Processo, Laboratório e
+Bobinas. A casca e os componentes eram da fase 1; aqui eles passam a ser usados
+para o que foram feitos, e cada tela ganha a área principal limpa com as seções
+extras embaixo.
+
+O padrão é o mesmo nas quatro, e é ele que faz as telas parecerem a mesma
+interface: cabeçalho com os números da tela e o índice da página, uma seção
+principal, e abaixo dela duas ou três seções com título, uma linha de
+explicação e espaço. Nenhuma delas rola por dentro.
+
+O que vem primeiro é o desenho de cada tela e o porquê de cada escolha. O que o
+e2e e a conferência das capturas acharam **depois** disso está em "O que o e2e
+achou" e "O que a conferência das capturas achou", no fim: oito defeitos, cinco
+deles de produto. Nenhuma das quatro telas esteve pronta antes dessas duas
+passagens.
+
+### 1 Turno
+
+**Os quatro placares viraram uma faixa.** Eram quatro blocos empilhados num
+painel de um terço de 1.280 px — 347 px para rótulo, valor de 22 px, nota,
+barra e três rótulos de escala. Agora são quatro células de um quarto da
+largura, divididas por um filete, na faixa `turno/Indicadores.tsx`. O ganho não
+é espaço: é que os quatro ficam na mesma linha de leitura, que é como alguém os
+compara. O que saiu foram os rótulos de escala debaixo da barra ("0 · ritmo 324
+· meta 360"); a posição continua marcada no traço, o número está na nota ao lado
+do valor, e a conta inteira continua no `title`.
+
+O quarto indicador é novo: **bobinas**, com quantas fecharam e quantas têm
+restrição. Ele vem de `reelTally`, que conta as fechadas do turno e cruza com as
+retenções — e conta a retenção só quando a bobina é do turno, senão uma bobina
+retida de ontem apareceria no placar de hoje.
+
+**Os dois painéis de apoio viraram um: "Precisa de atenção".** Alarmes em pé e
+pendências da passagem estavam em painéis vizinhos, com duas contagens, dois
+cabeçalhos e duas explicações — e a pergunta que alguém faz ao assumir o turno é
+uma só. Agora é um bloco com dois grupos dentro (`turno/Atencao.tsx`).
+
+A caixinha de dar baixa é **só da pendência**, e isso é decisão, não esquecimento:
+alarme sai quando o PV normaliza, e um visto ao lado dele prometeria uma ação
+que esta tela não tem. O rodapé diz, com estas palavras, que o visto risca a
+linha só na tela de quem marcou.
+
+**A linha do tempo ganhou a leitura ao passar o mouse** — hora, produção
+acumulada e velocidade no instante apontado, com o traço azul atravessando as
+faixas. A caixa troca de lado perto da borda direita: ancorada em 100 % ela sai
+pela borda do painel, que é justamente o lado onde fica o "agora" e portanto o
+instante que mais se aponta. Depois do "agora" não há leitura, porque ali não
+aconteceu nada ainda.
+
+**A linha do tempo continua sendo `turno/Timeline.tsx`, e não virou `Lanes`.**
+A tabela da fase 0 dizia "`Lanes` substituindo `turno/Timeline.tsx`", e aqui essa
+linha não se cumpriu. O motivo é concreto: `Lanes` desenha faixas de série com
+rótulo, banda e cursor, e a linha do tempo do Turno tem três coisas que não são
+série — os marcadores de evento com a distribuição em quatro linhas para os
+rótulos não se sobreporem (`lanes()` de `turno/derive.ts`), as pastilhas de
+bobina com destino e largura proporcional à duração, e a projeção com a reta da
+meta. Trocar o componente custaria essas três e não entregaria nada que o
+enunciado pede: faixas separadas, eixo de horas sem sobreposição, marcador
+"agora" e leitura no cursor — a tela já tinha as três primeiras e ganhou a
+quarta. `Lanes` entrou nesta fase em Bobinas, onde ele é exatamente o desenho
+certo.
+
+**Duas seções novas.** "Últimos turnos" (`turno/UltimosTurnos.tsx`) compara
+produção, eficiência de tempo, refugo e quebras dos últimos turnos — e o ponto
+dele é o **corte**: todos cortados no mesmo minuto do turno em curso. Às 18:00 o
+turno de agora tem 240 min e o de ontem tem 480; comparar 189 t com 371 t não
+responde nada. `shiftScore` faz as quatro contas sobre o detalhe de cada turno,
+e são as mesmas quatro para todos, inclusive o em curso.
+
+A produção ali é **mais grossa** que a do indicador de cima, e isso está escrito
+na função: ela é a massa das bobinas que fecharam dentro da janela, não a
+integral de XI-0001. Um turno encerrado não tem mais série no historiador do
+instantâneo, e uma coluna com duas contas diferentes seria pior que uma coluna
+com uma conta mais grossa. A diferença é a bobina em curso, que não conta para
+turno nenhum.
+
+"Registro de eventos" (`turno/Registro.tsx`) é a tabela de tudo o que aconteceu
+na janela, com chips de filtro por tipo. A fonte é a **mesma** `timelineEvents`
+da linha do tempo, de propósito: duas listas de eventos do mesmo turno,
+montadas em lugares diferentes, divergem no primeiro caso de borda — o alarme
+que sobe duas vezes no mesmo minuto, a quebra em andamento, a bobina retida.
+
+Para o chip "ronda" existir, **a ronda virou tipo de evento**: `EventKind` ganhou
+`ronda`, com o glifo da cruz, e `timelineEvents` passou a receber as rondas do
+turno. Uma ronda entra duas vezes — quando começa e quando termina, com os
+achados —, que são dois fatos diferentes para quem lê o registro. Os eventos
+também ganharam `source`: quem registrou, que é a coluna "Origem" da tabela.
+
+### 2 Processo
+
+**A escolha de seção voltou para dentro da tela.** A faixa das dez seções estava
+no topo de **todas** as telas para servir a uma; a fase 1 tirou a faixa e esta
+põe a escolha onde ela é usada — chips acima da tabela, com o ponto do pior
+alarme e a contagem do que está fora. O estado continua em `App.tsx`, que agora
+passa `onSelectArea`: atravessar de uma tela para outra é o que alguém faz
+quando investiga, e o que mudou é só onde se escolhe. `ui/SectionBlock.tsx`
+ficou sem chamador desde a fase 1 e continua assim; o chip que o substitui é
+`ui/Chip.tsx`.
+
+**A tabela tem quatro colunas, e não seis.** Variável, faixa · PV · SP, PV e
+última 1 h. As duas que saíram não levaram informação:
+
+- **o SP** já estava na barra, como o triângulo que a legenda explica. Em número
+  ele aparecia duas vezes na mesma linha, e os 60 px da coluna eram justamente o
+  que faltava ao nome da variável. O valor continua dito por extenso no
+  `aria-label` da barra — para quem usa leitor de tela, e para o teste que cobra
+  que a API devolveu setpoint.
+- **o modo** virou a terceira linha da primeira coluna, ao lado da TAG. "Isto é
+  malha" é propriedade da variável, não medição.
+
+As mínimas da grade caíram de 734 px para 390 px mais os espaçamentos, e em
+1.280 px a tabela tem 653: o nome da variável passou a ter folga, que é o que o
+arranjo de seis colunas nunca teve.
+
+**Clicar numa linha agora soma ou tira a variável do gráfico.** Antes a linha só
+somava, e tirar era pelo × do chip no cabeçalho da tendência — dois gestos para
+a mesma decisão, em dois lugares. O estado das TAGs escolhidas subiu para a
+tela, porque quem o muda é a linha da tabela, que está do outro lado da grade.
+Ele tem um sentinela `null` para "ninguém escolheu ainda": a escolha inicial
+depende dos alarmes, que só chegam com a resposta, e uma lista vazia diria "o
+usuário tirou todas", que é outra coisa.
+
+**O detalhe ao lado é fixo e tem abas.** `position: sticky` na coluna da
+direita: a tabela tem dezenas de linhas e a página rola inteira, então sem isso
+rolar até a décima variável levaria o gráfico dela para fora da tela. É o par
+natural de "só a página rola" — nada rola por dentro, mas o que serve de
+referência acompanha.
+
+A aba "Efeito na folha" aparece **desligada** fora do preparo, com o motivo no
+`title`: o efeito medido na folha existe para o refino (`JIC-101` contra Gurley
+e tração MD), e nas outras seções não há ensaio de laboratório ligado às
+variáveis. Esconder a aba faria parecer que o detalhe tem uma aba só.
+
+**Duas seções novas embaixo.** "Malhas de controle" (`processo/Malhas.tsx`) é um
+cartão por malha da seção, com PV, SP, a saída e o aviso de saturação. Aqui tive
+de resistir ao cartão: ele tem lugar para um AUTO/MANUAL/CASCATA grande, e a API
+**não informa o modo do controlador** — o `title` da antiga coluna "Malha" dizia
+isso desde a fase 3 antiga. Então o cartão diz o que o repositório sabe, com a
+origem de cada coisa:
+
+- **CASCATA** sai de `cascadePairs()`, a estrutura do modelo: são as seis
+  cascatas que o motor monta. É propriedade do modelo, não leitura do campo.
+- **MALHA** é a controlada com setpoint na leitura, e **SEM SP** a controlada que
+  veio com setpoint nulo.
+- **a saída** é a posição da MV na faixa dela. Na cascata a saída do mestre **é**
+  o setpoint da escrava, e a escrava é uma TAG do catálogo com valor, mínimo e
+  máximo: é conta sobre dado real. Fora da cascata não há TAG de MV no dado — a
+  coluna `mv` do catálogo é prosa, "FV-105 em cascata com gramatura" — e a saída
+  sai como travessão. Um travessão é uma resposta; 50 % seria invenção.
+- **saturada** é a MV a 5 % de uma das pontas, que é o caso em que o PV pára de
+  perseguir o SP por falta de curso. A borda do cartão fica âmbar.
+
+"Setpoints alterados no turno" (`processo/Setpoints.tsx`) tirou o registro de
+dentro do painel de escrita, onde ele era um `h3` de 11 px chamado "Histórico da
+seção" debaixo do formulário. Escrever e auditar são duas coisas: a segunda
+precisa de largura para o motivo por extenso, que é a coluna que justifica o
+registro existir. O formulário ficou ao lado, e o botão "Alterar setpoint" do
+cabeçalho rola até lá — uma janela por cima esconderia a tabela com o valor
+atual, que é o que alguém olha antes de escrever.
+
+### 3 Laboratório
+
+**A matriz de 12 × 19 virou lista de jumbos com seis marcadores.** A matriz
+funcionava como mapa de calor, e pagava um preço que a revisão de 1.280 px já
+tinha cobrado: dezenove colunas de 31 px, com o nome do ensaio **de pé** e a TAG
+cortada em "1206". Dezenove colunas com uma palavra vertical cada não são um
+cabeçalho.
+
+O layout novo separa as duas leituras. `laboratorio/Jumbos.tsx` mostra as seis
+principais — gramatura, umidade, espessura, tração MD, Cobb₆₀ e lisura, as
+mesmas do protótipo — com espaço para o número da bobina, a hora e o destino. As
+dezenove voltam inteiras em "Histórico de laudos" (`laboratorio/Laudos.tsx`),
+onde a tabela tem a largura da página e cada coluna cabe deitada.
+
+Os três estados têm **formas** diferentes, e não três tons: quadrado rosa é
+fora, círculo cheio é dentro, círculo vazado é em atraso. A diferença entre
+"fora da especificação" e "o ensaio não saiu" não pode depender de distinguir
+dois cinzas — e um laudo em atraso é pendência de laboratório, não resultado
+ruim.
+
+**A carta de controle ficou grande e no meio, com chips.** 400 px de altura,
+LIE/LSE da especificação, LIC/LSC de ±3σ e o alvo. Os chips trocam a
+propriedade: as seis principais, que são as mesmas da lista ao lado — o olho vai
+do marcador para o chip de mesmo nome —, e as outras treze num seletor, pelo
+mesmo motivo que elas não têm marcador.
+
+**O sensor virtual deixou de ser aba da carta.** Antes os dois disputavam o
+mesmo painel: escolher outro ensaio **trocava** o sensor pela carta. Agora cada
+um tem lugar — a carta no meio, o sensor e a fila na coluna da direita —, e
+trocar a propriedade da carta não apaga mais o único ensaio medido da tela.
+
+**Clicar numa bobina destaca o laudo dela na carta.** É a única ligação entre os
+dois painéis; sem ela seriam dois gráficos lado a lado sem conversa.
+
+As laterais da grade são mais estreitas no piso de 1.280 px (360 e 300 px, em
+vez dos 440 e 360 do protótipo): com as medidas do protótipo sobravam 448 px
+para a carta, que é justamente o painel que a fase pede grande. As laterais são
+listas, e lista encolhe melhor que gráfico.
+
+"Laboratório × QCS online" passou de um painel de três linhas para três painéis
+com a tabela bobina por bobina — lab, QCS e Δ —, com o Δ acima da tolerância em
+âmbar.
+
+### 4 Bobinas
+
+**O Gantt perdeu a altura máxima e ganhou "ver todas ›".** `max-h-142` existia
+para a lista de 24 bobinas não empurrar o mapa CD para fora da tela, e o preço
+era rolagem dentro do painel — que é o que a regra "só a página rola" proíbe. A
+lista mostra dez e oferece as 24.
+
+**O mapa CD × MD lê ao passar o mouse**: umidade da célula, zona CD e em que
+quilômetro da bobina ela está, com a célula contornada. A leitura é **um estado
+só**, e não mil `<title>`: o mapa tem 60 × 18 células, e um `<title>` por
+retângulo seriam 1.080 nós a mais para mostrar a mesma coisa com o atraso do
+balão nativo — que ainda por cima não formata número em português.
+
+**O perfil MD virou `Lanes`.** É o uso para o qual o componente foi desenhado na
+fase 1, e o único dos três que esta fase exercita: três grandezas, um eixo só —
+aqui o eixo é **comprimento**, não tempo —, cada uma com a banda de tolerância e
+a escala do catálogo. A escala vem de `lo`/`hi` e não dos dados, de propósito:
+duas bobinas da mesma gramatura com escalas ajustadas a cada uma fariam perfis
+idênticos parecerem diferentes, e é comparando bobinas que alguém usa esta
+seção. O vão sem série corta a linha em vez de atravessá-lo, que é a regra que a
+fase 1 trancou em teste.
+
+**A seção "Rastreabilidade" é nova**, e tem duas metades. "Eventos durante a
+formação" (`bobinas/Rastreabilidade.tsx`) é o que aconteceu na máquina enquanto
+a bobina enrolava — e reaproveita `timelineEvents` do Turno, com a janela da
+bobina em vez da do turno. "O que aconteceu nesta janela" é uma pergunta só, com
+uma resposta só.
+
+"Destino das bobinas do dia" (`bobinas/Destino.tsx`) é a distribuição em quatro
+números, com o motivo mais repetido embaixo. Um detalhe que precisou de decisão:
+a bobina retida pelo laboratório **ainda tem** destino na API — `aprovada`, em
+geral —, porque a retenção é do cenário fixo e a API não a conhece. Contar as
+duas coisas daria 25 bobinas em 24, então a retenção ganha: o destino de cada
+bobina é um só, e vale o mais restritivo.
+
+### O que o e2e achou
+
+A primeira corrida da suíte inteira fechou com **19 falhas e 191 passando**, em
+27 min. Delas, **15 não eram da fase** e 4 eram.
+
+**As 15 de carga, e como elas foram separadas das outras.** `scene.spec.ts`
+inteiro (8), `mancais.spec.ts:76` e `:96`, e as cinco de largura no Turno. As
+dez primeiras morriam todas no mesmo ponto — `waitForScene` esperando
+`canvas.width > 0 && window.__twin` por 60 s —, e a Fase 3 não tocou em nada de
+3D. Mas "é a máquina" é hipótese, não resultado, e no fim da Fase 2 a suíte
+tinha fechado com 209 passando e 0 falhas. Então a hipótese foi medida:
+
+- `scene.spec.ts` **sozinho: 8 de 8, em 3,7 min** — contra 8 falhas na suíte.
+- `mancais.spec.ts` **sozinho: 6 de 6**, as duas do `waitForScene` incluídas.
+- `largura.spec.ts -g turno` **12 de 12** nas quatro larguras.
+
+O que isso diz não é "deu verde depois". Diz que uma suíte de um worker com
+WebGL por software mede **carga junto com comportamento**: a cena leva 30 s
+para subir quando é a única coisa rodando, e o teto de 60 s não sobra para ela
+quando outro teste disputa o mesmo processador. A maneira de separar as duas
+coisas é rodar isolado, e não mexer no código até a suíte calar. As cinco de
+largura já tinham sido resolvidas por correções que entraram **depois** daquele
+build — a legenda de eventos voltando para o `context`, o título dos cartões de
+malha virando a TAG, as laterais do Laboratório encolhendo —, e por isso o
+e2e tem de rodar sobre o build do código atual antes de qualquer conclusão.
+
+**`busca.spec.ts:106` parecia da cena e não era.** Ela está na lista das que
+morriam, mas morre antes, procurando a região `Placar do turno` — que esta fase
+renomeou para `Indicadores do turno` quando os quatro placares viraram faixa. O
+seletor e o texto da ajuda foram trocados; o que o teste cobra continua sendo o
+mesmo, que o "?" abre a explicação **daquele** bloco e que o Esc fecha.
+
+**O painel de setpoint abria numa malha que o motor não move.** É o achado mais
+valioso da fase, e é defeito de produto. Quando o painel saiu da coluna lateral
+para a seção `p-sp`, a regra de qual malha ele mostra mudou junto, sem que
+ninguém decidisse: era "a TAG escolhida, senão a primeira malha entre as do
+gráfico", virou "a primeira malha do catálogo da seção". No preparo essa
+primeira é a `FIC-105`, que `changeableTags` não lista — e aí o "Simular esta
+malha" levava a Simulação para **outra** malha, a do atalho de velocidade, sem
+erro, sem aviso, com a tela parecendo certa dos dois lados. A regra antiga
+voltou, e está escrita no lugar: a TAG que veio de fora, depois a primeira
+entre as escolhidas no gráfico, só então a primeira do catálogo. É a ordem que
+impede o caso voltar, porque as duas primeiras são sempre malhas que alguém
+está olhando de verdade.
+
+**`manutencao.spec.ts:128` foi seletor, e as três asserções continuam
+inteiras.** A região `Pendências da passagem de turno` não existe mais: ela é
+um grupo dentro de `Precisa de atenção`. O teste passou a procurar o painel
+novo e a abrir o "ver todas ›" do grupo das pendências antes de olhar — as de
+manutenção entram depois das do laboratório e da ronda, e o grupo mostra cinco.
+As três asserções são as mesmas: o CS36 aparece como decisão parada, o CS23
+**não** aparece como decisão, e o CS23 aparece como trabalho já aberto. Nenhuma
+saiu, e nenhuma foi afrouxada.
+
+**`qualidade.spec.ts:76` era o teste, não o destaque.** Ele lia o número da
+bobina com `\d{3,}` sobre o texto inteiro da linha, e a linha é
+"4487 · 16:20 · aprovada · …": o que casava era `448716`, o número colado na
+hora. O destaque estava certo o tempo todo — ele foi para a bobina 4487, como
+devia. Agora o número sai da primeira célula da linha, e o teste confere que é
+só dígito.
+
+### O que a conferência das capturas achou
+
+Três defeitos que teste nenhum pegou, os três no Turno e no Processo, os três
+em 1.280 px. É o mesmo tipo de achado da Fase 1, e pela mesma razão: o e2e
+pergunta "transbordou?", e um texto cortado **dentro** da caixa não transborda.
+
+**A legenda da linha do tempo perdia dois tipos de evento em silêncio.** Com a
+ronda, os tipos passaram de cinco para seis, e a legenda com a contagem de cada
+um pede 474 px numa faixa de cabeçalho que tem 292. O `context` do `Panel` tem
+`truncate`, e por isso o `largura.spec.ts` dava a legenda por bem cortada — mas
+`text-overflow: ellipsis` só põe "…" no texto do próprio elemento, nunca num
+filho de flex. O que aparecia na tela era "Setpoint" cortado 32 px no meio da
+palavra, e "Bobina" e "Ronda" fora da tela, sem nada indicando que faltava
+pedaço. É o "Pré-." da revisão de 1142 px outra vez, com o agravante de o teste
+achar que estava resolvido.
+
+A legenda desceu para o corpo do painel, numa linha com `flex-wrap`: ali ela
+tem a largura inteira e quebra em duas linhas quando precisa. Nenhum tipo some,
+e em 1.920 os seis continuam numa linha só.
+
+Fica registrado o que **não** foi feito: o `cortaComReticencias` do
+`largura.spec.ts` continua com esse ponto cego — ele aceita qualquer ancestral
+com reticências, inclusive quando o cortado é um filho de flex que nunca vai
+ganhar "…". Apertar esse guarda mexe nas nove telas de uma vez, e isso é
+trabalho de uma fase que possa medir o estrago inteiro.
+
+**A legenda da projeção vinha riscada pela grade.** "projeção 323 t · meta
+360 t" fica no alto da faixa de produção, e a linha de grade do topo da faixa
+passa exatamente na altura do texto — medido: linha em y 609, texto de 597 a 614. Ganhou o fundo do painel atrás, que é o que se faz com rótulo sobre grade.
+
+**A coluna do PV cortava o número.** Ela era 76 px fixos, e "43,69 kPa abs" pede 93. A célula tem `overflow-hidden` e nenhuma reticência, então o que se via era
+o número sem o fim da unidade. Virou `minmax(76px, auto)`: o mesmo piso, e
+cresce até o maior PV da tabela. Quem cede é o nome da variável, que tem
+reticências e `title` — que é para isso que ele os tem.
+
+**O cabeçalho do sensor virtual estourava o painel**, e este o e2e pegou: com a
+coluna do Laboratório em 300 px no piso de 1.280, "Sensor virtual · tração MD"
+mais a TAG já tomam a linha, e o viés saía 11 px pela borda e cruzava o "?" em
+7 × 14 px. A calibração desceu para o corpo do painel, com rótulo: ali ela tem
+a largura do painel e pode quebrar.
+
+### A verificação
+
+Tudo verde, e medido depois da última correção de código:
+
+- `npm run typecheck`, `npm run lint`, `npm run format:check` e `npm run build`.
+- `npm test`: **1.038 testes passando** — 372 na API (mais 111 pulados, dos 483),
+  263 na web e 403 no `shared`. Nenhum arquivo de teste falhando nos três.
+- `npm run test:e2e`: **210 de 210, em 15,2 min**. A primeira corrida da fase
+  tinha fechado 19 × 191; a diferença está em "O que o e2e achou" — 15 de
+  carga, medidas uma a uma rodando isolado, e 4 de verdade, corrigidas.
+- `npm run capturas --workspace @mp1/web`: **18 arquivos** em `docs/capturas/`,
+  as nove telas em 1920×1080 e em 1280×800, contados com `ls`. A pasta está no
+  `.gitignore` e não entra em commit.
+
+**Nada estava vermelho antes da fase.** Os quatro primeiros e o `build` estavam
+verdes em `b65c7a4`, e o e2e daquele commit tinha fechado 209 × 0 — por isso as
+15 falhas de carga precisaram de prova, e não de desculpa.
+
+### Arquivos, por commit sugerido
+
+`Claude outputs/corrige-ci-lockfile.patch` continua fora: ele não é da fase, e
+não está em nenhum destes commits.
+
+**1. Componentes compartilhados, e a ronda como tipo de evento**
+
+```
+apps/web/src/ui/EventMarker.tsx
+apps/web/src/ui/InstrumentRow.tsx
+apps/web/src/ui/help.ts
+apps/web/src/App.tsx
+```
+
+**2. Tela 1 — Turno, no layout novo**
+
+```
+apps/web/src/screens/TurnoScreen.tsx
+apps/web/src/screens/turno/Indicadores.tsx
+apps/web/src/screens/turno/Atencao.tsx
+apps/web/src/screens/turno/Timeline.tsx
+apps/web/src/screens/turno/UltimosTurnos.tsx
+apps/web/src/screens/turno/Registro.tsx
+apps/web/src/screens/turno/Support.tsx
+apps/web/src/screens/turno/derive.ts
+```
+
+**3. Tela 2 — Processo, no layout novo**
+
+```
+apps/web/src/screens/ProcessoScreen.tsx
+apps/web/src/screens/processo/Malhas.tsx
+apps/web/src/screens/processo/Setpoints.tsx
+apps/web/src/screens/processo/SetpointPanel.tsx
+```
+
+**4. Telas 3 e 4 — Laboratório e Bobinas, no layout novo**
+
+```
+apps/web/src/screens/LaboratorioScreen.tsx
+apps/web/src/screens/laboratorio/Jumbos.tsx
+apps/web/src/screens/laboratorio/Laudos.tsx
+apps/web/src/screens/laboratorio/SensorVirtual.tsx
+apps/web/src/screens/BobinasScreen.tsx
+apps/web/src/screens/bobinas/Rastreabilidade.tsx
+apps/web/src/screens/bobinas/Destino.tsx
+```
+
+**5. Os testes do layout novo, o modo contínuo e o registro**
+
+```
+apps/web/src/screens/screens.test.tsx
+apps/web/src/screens/derive.test.ts
+apps/web/e2e/busca.spec.ts
+apps/web/e2e/manutencao.spec.ts
+apps/web/e2e/qualidade.spec.ts
+apps/web/e2e/tendencia.spec.ts
+reference/MODO-CONTINUO.md
+reference/revisao.md
+docs/progress.md
+```

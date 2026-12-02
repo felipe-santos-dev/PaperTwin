@@ -26,31 +26,91 @@ test('o Laboratório abre no ensaio que não é ilustrativo', async ({ page }) =
 });
 
 /**
- * A coluna medida continua marcada; o selo "ilustrativo" saiu.
+ * A lista de jumbos diz qual ensaio é medido; o selo "ilustrativo" saiu.
  *
  * Na fase 1 o selo de dentro dos painéis saiu: o selo DEMONSTRAÇÃO da barra
- * diz, uma vez, o que dezoito selos repetiam. O que a matriz ainda tem de
- * dizer é o contrário disso — qual coluna é **medida**, com laudo, entre as que
- * são dado fixo —, e é isso que o teste cobra.
+ * diz, uma vez, o que dezoito selos repetiam. O que a lista ainda tem de dizer
+ * é o contrário disso — qual ensaio é **medido**, com laudo, entre os que são
+ * dado fixo —, e é isso que o teste cobra.
  */
-test('a matriz diz qual coluna é medida', async ({ page }) => {
+test('a lista de jumbos diz qual ensaio é medido', async ({ page }) => {
   await page.goto('/#laboratorio');
 
-  const matriz = page.getByRole('region', { name: 'Bobinas × ensaios' });
-  await expect(matriz).toBeVisible({ timeout: 60_000 });
-  await expect(matriz.getByText('LAB-1206 medido')).toBeVisible();
+  const jumbos = page.getByRole('region', { name: 'Jumbos' });
+  await expect(jumbos).toBeVisible({ timeout: 60_000 });
+  await expect(jumbos.getByText(/LAB-1206/)).toBeVisible();
+  await expect(jumbos.getByText(/é medido; o resto é ilustrativo/)).toBeVisible();
 });
 
-test('escolher outro ensaio troca o sensor pela carta de controle', async ({ page }) => {
+/**
+ * Os chips trocam a propriedade da carta, e o sensor fica onde está.
+ *
+ * Na fase 1 os dois disputavam o mesmo painel: escolher outro ensaio **trocava**
+ * o sensor virtual pela carta de controle. No layout novo cada um tem o seu
+ * lugar — a carta no meio, o sensor na coluna da direita —, e por isso trocar a
+ * propriedade da carta não pode mais apagar o sensor.
+ */
+test('o chip troca a propriedade da carta sem apagar o sensor', async ({ page }) => {
   await page.goto('/#laboratorio');
   await expect(sensor(page)).toBeVisible({ timeout: 60_000 });
 
-  const matriz = page.getByRole('region', { name: 'Bobinas × ensaios' });
-  await matriz.getByRole('columnheader', { name: /Gurley/ }).click();
+  const carta = page.getByRole('region', { name: /Carta de controle/ });
+  await expect(carta).toBeVisible();
+  await expect(carta.getByText('LAB-1206')).toBeVisible();
 
-  await expect(sensor(page)).toHaveCount(0);
-  await expect(page.getByRole('region', { name: /Carta de controle/ })).toBeVisible();
+  await carta.getByRole('button', { name: /^Cobb/ }).click();
 
-  await matriz.getByRole('columnheader', { name: /Tração MD/ }).click();
+  await expect(carta.getByText('LAB-1211')).toBeVisible();
+  await expect(carta.locator('svg[aria-label*="Cobb"]')).toBeVisible();
+  // e o sensor continua lá: ele não é uma aba da carta
   await expect(sensor(page)).toBeVisible();
+});
+
+/**
+ * Clicar numa bobina destaca o laudo dela na carta.
+ *
+ * É o "clicar destaca a bobina na carta" do layout novo, e ele vale como teste
+ * porque é a única ligação entre os dois painéis: sem o destaque, a lista e a
+ * carta seriam dois gráficos lado a lado sem conversa.
+ */
+test('clicar numa bobina destaca o laudo dela na carta', async ({ page }) => {
+  await page.goto('/#laboratorio');
+
+  const jumbos = page.getByRole('region', { name: 'Jumbos' });
+  await expect(jumbos).toBeVisible({ timeout: 60_000 });
+  const carta = page.getByRole('region', { name: /Carta de controle/ });
+
+  /*
+    A carta vai para a espessura, que é ensaiada em **toda** bobina.
+
+    A tração MD sai a cada duas, e metade das linhas da lista não tem ponto
+    nela: o teste passaria ou falharia conforme a bobina que o instantâneo pôs
+    no alto, que é a definição de teste instável.
+  */
+  await carta.getByRole('button', { name: /^Espessura/ }).click();
+  const svg = carta.locator('svg[aria-label^="Carta de controle"]');
+  await expect(svg).toBeVisible();
+
+  /** O ponto em destaque é o azul de interação, e o `title` dele diz a bobina. */
+  const destacada = async (): Promise<string> =>
+    (await svg.locator('circle[fill="var(--color-action)"] title').first().textContent()) ?? '';
+
+  const antes = await destacada();
+  expect(antes).toMatch(/^bobina \d+/);
+
+  // a segunda linha da lista: a primeira já é a destacada por padrão
+  const segunda = jumbos.getByRole('listitem').nth(1).getByRole('button');
+  /*
+    O número sai da primeira célula da linha, e não do texto inteiro dela.
+
+    A linha é "4487 · 16:20 · aprovada · …", e um `\d{3,}` sobre esse texto casa
+    "448716" — o número da bobina colado na hora. O destaque estava certo; a
+    conta do número era que estava errada.
+  */
+  const numero = ((await segunda.locator('span').first().textContent()) ?? '').trim();
+  expect(numero).toMatch(/^\d+$/);
+  await segunda.click();
+
+  await expect.poll(async () => destacada()).toMatch(new RegExp(`^bobina ${numero}\\b`));
+  expect(await destacada()).not.toBe(antes);
 });

@@ -177,8 +177,8 @@ describe('Turno', () => {
       ).toBeInTheDocument();
     });
 
-    // 45 t/h das 17:00 às 19:00: 90 t no placar
-    const placar = screen.getByRole('region', { name: 'Placar do turno' });
+    // 45 t/h das 17:00 às 19:00: 90 t na faixa de indicadores
+    const placar = screen.getByRole('region', { name: 'Indicadores do turno' });
     const producao = within(placar).getByText('Produção').parentElement as HTMLElement;
     expect(producao).toHaveTextContent(/Produçãos*90s*t/);
     expect(screen.getByText(/CS23 MLA em zona D/)).toBeInTheDocument();
@@ -342,15 +342,18 @@ describe('Laboratório', () => {
       expect(painel).toHaveTextContent('5,24');
       expect(painel).toHaveTextContent('± 0,06');
       expect(painel).toHaveTextContent('dentro da faixa');
-      expect(painel).toHaveTextContent('viés +0,04 · 5 laudos');
+      // a calibração desceu do cabeçalho para o corpo do painel, com rótulo
+      expect(painel).toHaveTextContent('calibração: viés +0,04');
+      expect(painel).toHaveTextContent('5 laudos');
       expect(painel).toHaveTextContent(/chega antes do papel/);
     });
 
-    it('a matriz diz que a tração MD é medida, e não ilustrativa', async () => {
+    it('a lista de jumbos diz que a tração MD é medida, e não ilustrativa', async () => {
       render(<LaboratorioScreen gateway={portão()} />);
 
-      const matriz = await screen.findByRole('region', { name: 'Bobinas × ensaios' });
-      expect(within(matriz).getByText('LAB-1206 medido')).toBeInTheDocument();
+      const jumbos = await screen.findByRole('region', { name: 'Jumbos' });
+      expect(within(jumbos).getByText(/é medido; o resto é/)).toBeInTheDocument();
+      expect(within(jumbos).getByText('LAB-1206')).toBeInTheDocument();
     });
 
     it('sem faixa, diz que faltam laudos em vez de inventar incerteza', async () => {
@@ -385,7 +388,7 @@ describe('Laboratório', () => {
     });
   });
 
-  it('mostra a bobina e o ensaio fora na matriz', async () => {
+  it('mostra a bobina e o ensaio fora na lista de jumbos', async () => {
     render(
       <LaboratorioScreen
         gateway={gatewayOf({
@@ -419,8 +422,8 @@ describe('Laboratório', () => {
       />,
     );
 
-    const matriz = await screen.findByRole('region', { name: 'Bobinas × ensaios' });
-    expect(within(matriz).getByText('412')).toBeInTheDocument();
+    const jumbos = await screen.findByRole('region', { name: 'Jumbos' });
+    expect(within(jumbos).getByText('412')).toBeInTheDocument();
     /*
       A contagem de ensaios fora subiu para o cabeçalho da tela.
 
@@ -674,8 +677,8 @@ describe('Bobinas', () => {
     });
 
     // a tolerância do catálogo, não um número escrito na tela
-    expect(screen.getByText('tolerância 73,5–76,5')).toBeInTheDocument();
-    expect(screen.getByText('tolerância 4,3–5,3')).toBeInTheDocument();
+    expect(screen.getByText('tol. 73,5–76,5')).toBeInTheDocument();
+    expect(screen.getByText('tol. 4,3–5,3')).toBeInTheDocument();
     expect(screen.getByText('75,10')).toBeInTheDocument();
   });
 
@@ -707,10 +710,11 @@ describe('Bobinas', () => {
       />,
     );
 
+    // "na Pope" está no título da seção e no cabeçalho do mapa: a bobina não fechou
     await waitFor(() => {
-      expect(screen.getByText(/A bobina está na Pope/)).toBeInTheDocument();
+      expect(screen.getAllByText(/na Pope/).length).toBeGreaterThan(0);
     });
-    // "em formação" aparece no destino e no perfil
+    // "em formação" aparece no destino e no eixo do perfil
     expect(screen.getAllByText(/em formação/i).length).toBeGreaterThan(0);
   });
 
@@ -733,8 +737,15 @@ describe('Bobinas', () => {
       />,
     );
 
+    /*
+      O motivo aparece em dois lugares, e os dois são o motivo.
+
+      No título da seção, dizendo por que **esta** bobina foi rebaixada, e no
+      "motivo mais comum hoje" do destino do dia, que conta as bobinas por
+      motivo. São duas perguntas diferentes com a mesma resposta.
+    */
     await waitFor(() => {
-      expect(screen.getByText(/papel de transição de gramatura/)).toBeInTheDocument();
+      expect(screen.getAllByText(/papel de transição de gramatura/).length).toBeGreaterThan(0);
     });
   });
 });

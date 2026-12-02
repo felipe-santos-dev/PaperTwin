@@ -106,13 +106,20 @@ for (const [largura, altura] of [
 test('o "?" de um bloco explica o bloco', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
-  const placar = page.getByRole('region', { name: 'Placar do turno' });
+  /*
+    O bloco é a faixa de indicadores do Turno, que na fase 3 deixou de ser
+    "Placar do turno" e passou a se chamar "Indicadores do turno" — quatro
+    células de um quarto da largura em vez de quatro placares empilhados. O que
+    o teste cobra continua sendo o "?": ele abre a explicação **daquele** bloco,
+    e o Esc fecha.
+  */
+  const placar = page.getByRole('region', { name: 'Indicadores do turno' });
   await expect(placar).toBeVisible({ timeout: 30_000 });
 
-  await placar.getByRole('button', { name: 'Ajuda: Placar do turno' }).click();
+  await placar.getByRole('button', { name: 'Ajuda: Indicadores do turno' }).click();
 
-  const ajuda = page.getByRole('dialog', { name: 'Ajuda: Placar do turno' });
-  await expect(ajuda).toContainText('Produção, eficiência, quebras e refugo');
+  const ajuda = page.getByRole('dialog', { name: 'Ajuda: Indicadores do turno' });
+  await expect(ajuda).toContainText('Produção, eficiência de tempo, refugo e bobinas');
 
   await page.keyboard.press('Escape');
   await expect(ajuda).toBeHidden();

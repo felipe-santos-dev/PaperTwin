@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 import type { WhatIfChange } from '@mp1/shared/simulation';
-import type { ProcessVariable, SetpointChange } from '@mp1/shared';
+import type { ProcessVariable } from '@mp1/shared';
 
 import type { DataGateway } from '../../api/gateway';
 import type { SetpointRejection } from '../../api/process';
-import { hhmm, num, tagValue } from '../../ui/format';
+import { num, tagValue } from '../../ui/format';
 import { Panel } from '../../ui/Panel';
 import { RangeBar } from '../../ui/RangeBar';
 import { ResourceState } from '../../ui/ResourceState';
@@ -19,6 +19,10 @@ import { useResource } from '../../ui/useResource';
  *
  * O valor anterior é lido pelo servidor, não enviado pela tela: quem escreve
  * não tem como saber se alguém mexeu entre a leitura e o clique.
+ *
+ * O registro das alterações saiu daqui na fase 3 e virou a seção "Setpoints
+ * alterados no turno" (`processo/Setpoints.tsx`): escrever e auditar são duas
+ * coisas, e a segunda precisa de largura para o motivo por extenso.
  */
 
 export const SETPOINT_CATEGORIES = [
@@ -35,8 +39,6 @@ export interface SetpointPanelProps {
   readonly loops: readonly ProcessVariable[];
   readonly tag: string | null;
   readonly onTag: (tag: string) => void;
-  /** Histórico da seção, mais recente primeiro. */
-  readonly history: readonly SetpointChange[];
   /** Chamado depois de uma escrita aceita, para a tela reler os valores. */
   readonly onWritten: () => void;
   /**
@@ -74,40 +76,8 @@ export function SetpointPanel(props: SetpointPanelProps) {
       ) : (
         <p className="text-[12px] text-fg-2">Esta seção não tem malha no catálogo: só medições.</p>
       )}
-      <h3 className="mt-4 mb-1 text-[11px] text-fg-3">Histórico da seção</h3>
-      {props.history.length === 0 ? (
-        <p className="text-[12px] text-fg-3">Nenhuma alteração registrada.</p>
-      ) : (
-        <ul className="min-h-0 flex-1">
-          {props.history.map((change) => (
-            <li
-              key={change.id}
-              className="grid grid-cols-[72px_84px_128px_minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line py-2 text-[12px]"
-            >
-              <span className="font-mono text-fg-2">{when(change.changedAt)}</span>
-              <span className="font-mono text-[11px] text-fg-2">{change.tag}</span>
-              <span className="font-mono">
-                {tagValue(change.previousValue, change.unit)} →{' '}
-                {tagValue(change.newValue, change.unit)}{' '}
-                <span className="text-[10px] text-fg-3">{change.unit}</span>
-              </span>
-              <span className="truncate" title={change.reason}>
-                {change.reason}
-              </span>
-              <span className="text-[11px] text-fg-3">{change.changedBy}</span>
-            </li>
-          ))}
-        </ul>
-      )}
     </Panel>
   );
-}
-
-/** Hora se for de hoje, dia e hora se for de antes. */
-function when(iso: string): string {
-  const date = new Date(iso);
-  if (date.toDateString() === new Date().toDateString()) return hhmm(iso);
-  return `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')} ${hhmm(iso)}`;
 }
 
 function TagForm({

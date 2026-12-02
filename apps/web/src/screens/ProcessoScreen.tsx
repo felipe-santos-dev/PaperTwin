@@ -5,41 +5,57 @@ import {
   variablesOfArea,
   type Alarm,
   type ProcessVariable,
+  type SetpointChange,
 } from '@mp1/shared';
 
 import { FIXED_VARIABLES } from '../api/fixtures';
 import type { DataGateway } from '../api/gateway';
 import type { TagTrend } from '../api/process';
 import { seriesOf, valueAt } from '../ui/chart/series';
+import { Chip } from '../ui/Chip';
 import { tagValue } from '../ui/format';
 import { INSTRUMENT_GRID, InstrumentRow } from '../ui/InstrumentRow';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { designPriority, worst, type DesignPriority } from '../ui/priority';
 import { ResourceState } from '../ui/ResourceState';
-import { areaOfTag, isStanding, PROCESS_AREAS } from '../ui/sections';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
+import { areaOfTag, isStanding, PROCESS_AREAS, sectionStates } from '../ui/sections';
+import { Seg } from '../ui/Seg';
 import { isOut, tagScale } from '../ui/tagScale';
 import { useResource } from '../ui/useResource';
+import { Malhas } from './processo/Malhas';
 import { RefiningEffect } from './processo/RefiningEffect';
 import { SetpointPanel } from './processo/SetpointPanel';
+import { Setpoints } from './processo/Setpoints';
 import { MAX_TREND_TAGS, TrendStack } from './processo/TrendStack';
 
 /**
  * Processo — uma seção da máquina por vez.
  *
- * O padrão das duas seções desenhadas (preparo e pré-secagem) vale para as dez:
- * à esquerda as variáveis da seção, do catálogo, com faixa, PV, SP e a última
- * hora; à direita a tendência multi-TAG e a alteração de setpoint. A seção vem
- * da faixa do processo, no alto.
+ * A página tem três seções. **Variáveis**: os chips de seção, a tabela de
+ * quatro colunas e, fixo ao lado, o detalhe com as abas Tendência e Efeito na
+ * folha. **Malhas de controle**: um cartão por malha da seção. **Setpoints
+ * alterados no turno**: o registro auditado e o formulário de escrita.
  *
- * O preparo tem sete variáveis que o catálogo não tem; elas vêm do dado fixo,
- * com o selo, e o painel "Efeito do refino" só aparece ali.
+ * ## A escolha de seção voltou para dentro da tela
+ *
+ * Ela era a faixa de dez seções no topo de **todas** as telas, servindo a uma.
+ * A fase 1 tirou a faixa e a fase 3 põe a escolha onde ela é usada: chips de
+ * filtro acima da tabela, com o ponto de alarme na seção que tem alarme. O
+ * estado continua em `App.tsx`, porque atravessar de uma tela para outra é o que
+ * alguém faz quando investiga — o que mudou é onde se escolhe.
+ *
+ * O preparo tem sete variáveis que o catálogo não tem; elas vêm do dado fixo, e
+ * o painel "Efeito do refino" só existe ali.
  */
 
 export interface ProcessoScreenProps {
   readonly gateway: DataGateway;
-  /** A seção escolhida na faixa; `null` usa a da TAG, ou o preparo. */
+  /** A seção escolhida nos chips; `null` usa a da TAG, ou o preparo. */
   readonly area?: string | null;
+  /** Troca a seção. Vive em `App.tsx`: ela atravessa de uma tela para outra. */
+  readonly onSelectArea?: (area: string) => void;
   readonly tag: string | null;
   readonly onSelectTag: (tag: string | null) => void;
   readonly onOpenBearing?: (assetTag: string) => void;
@@ -52,6 +68,7 @@ export interface ProcessoScreenProps {
 export function ProcessoScreen({
   gateway,
   area = null,
+  onSelectArea,
   tag,
   onSelectTag,
   onOpenBearing,
@@ -64,6 +81,7 @@ export function ProcessoScreen({
       key={current}
       gateway={gateway}
       area={current}
+      onSelectArea={onSelectArea}
       tag={tag}
       onSelectTag={onSelectTag}
       onOpenBearing={onOpenBearing}
@@ -90,9 +108,13 @@ export function variablesFor(area: string): ProcessVariable[] {
 
 const FIXED_TAGS = new Set(FIXED_VARIABLES.map((v) => v.tag));
 
+/** As abas do detalhe fixo ao lado da tabela. */
+type Aba = 'tendencia' | 'folha';
+
 function AreaView({
   gateway,
   area,
+  onSelectArea,
   tag,
   onSelectTag,
   onOpenBearing,
@@ -101,6 +123,7 @@ function AreaView({
 }: {
   readonly gateway: DataGateway;
   readonly area: string;
+  readonly onSelectArea: ((area: string) => void) | undefined;
   readonly tag: string | null;
   readonly onSelectTag: (tag: string | null) => void;
   readonly onOpenBearing: ((assetTag: string) => void) | undefined;
@@ -111,19 +134,39 @@ function AreaView({
   const variables = useMemo(() => variablesFor(area), [area]);
   const [reload, setReload] = useState(0);
   const [onlyOut, setOnlyOut] = useState(false);
+  const [aba, setAba] = useState<Aba>('tendencia');
+  /**
+   * As TAGs do gráfico. `null` é "ninguém escolheu ainda".
+   *
+   * O estado mora aqui, e não dentro do detalhe, porque quem o muda é a linha
+   * da tabela — que é do outro lado da grade. O sentinela `null` existe porque
+   * a escolha inicial depende dos alarmes, que só chegam com a resposta: antes
+   * dela não há lista para guardar, e uma lista vazia diria "o usuário tirou
+   * todas", que é outra coisa.
+   */
+  const [escolhidas, setEscolhidas] = useState<readonly string[] | null>(null);
 
   const data = useResource(
     useCallback(
       async (signal: AbortSignal) => {
+        /**
+         * O dado fixo é buscado em toda seção, e não só no preparo.
+         *
+         * Ele é uma fixture local — sete variáveis do preparo e, hoje,
+         * `alarms: []` —, então buscá-lo sempre não custa requisição nenhuma e
+         * tira o `fixed: null` do tipo. Era esse `null` que obrigava cada uso a
+         * escrever `fixed?.values ?? []`, e é o tipo de ramo que um dia alguém
+         * esquece.
+         */
         const [values, alarms, fixed, setpoints] = await Promise.all([
           gateway.processValues({}, signal),
           gateway.alarms({}, signal),
-          area === 'preparo' ? gateway.fixedProcess(signal) : Promise.resolve(null),
+          gateway.fixedProcess(signal),
           gateway.setpointChanges({ limit: 100 }, signal),
         ]);
         return { values, alarms, fixed, setpoints, reload };
       },
-      [gateway, area, reload],
+      [gateway, reload],
     ),
     { isEmpty: (result) => variables.length === 0 && result.values.values.length === 0 },
   );
@@ -171,8 +214,8 @@ function AreaView({
       {({ values, alarms, fixed, setpoints }) => {
         const now = Date.parse(values.ts);
         const pv = new Map(values.values.map((v) => [v.tag, v]));
-        for (const v of fixed?.values ?? []) pv.set(v.tag, v);
-        const standing: Alarm[] = [...alarms.alarms, ...(fixed?.alarms ?? [])].filter(isStanding);
+        for (const v of fixed.values) pv.set(v.tag, v);
+        const standing: Alarm[] = [...alarms.alarms, ...fixed.alarms].filter(isStanding);
         const priorityOf = (t: string): DesignPriority | null =>
           worst(standing.filter((a) => a.tag === t).map((a) => designPriority(a.priority)));
         const outOf = (v: ProcessVariable) => {
@@ -196,7 +239,40 @@ function AreaView({
         const shown = onlyOut ? variables.filter(outOf) : variables;
         const areaTags = new Set(variables.map((v) => v.tag));
         const loops = variables.filter((v) => v.controlled && !FIXED_TAGS.has(v.tag));
-        const history2 = setpoints.changes.filter((c) => areaTags.has(c.tag));
+        const daSecao = setpoints.changes.filter((c) => areaTags.has(c.tag));
+        const estados = sectionStates(standing);
+
+        /** A escolha inicial: a TAG que veio de fora, depois as em alarme, depois as malhas. */
+        const padrao = [
+          ...new Set([
+            ...(tag !== null && areaTags.has(tag) ? [tag] : []),
+            ...standing.map((a) => a.tag).filter((t) => areaTags.has(t)),
+            ...[...loops, ...variables].map((v) => v.tag),
+          ]),
+        ].slice(0, 3);
+        const tags = escolhidas ?? padrao;
+
+        /** Tira a variável do gráfico. É o × do chip, e só isso. */
+        const remover = (which: string): void => {
+          setEscolhidas((atual) => (atual ?? padrao).filter((item) => item !== which));
+        };
+
+        /**
+         * Soma ou tira a variável do gráfico, pela linha da tabela.
+         *
+         * Somando, a TAG também passa a ser a da tela — é ela que o painel de
+         * setpoint abre e que atravessa para a Simulação. Tirando, não: quem
+         * acabou de tirar a variável do gráfico não está escolhendo mexer nela.
+         */
+        const alternar = (which: string): void => {
+          const dentro = tags.includes(which);
+          if (dentro) {
+            remover(which);
+            return;
+          }
+          setEscolhidas((atual) => [...(atual ?? padrao), which].slice(-MAX_TREND_TAGS));
+          onSelectTag(which);
+        };
 
         return (
           <>
@@ -230,126 +306,218 @@ function AreaView({
                   })}
                 </>
               }
+              index={[
+                { id: 'p-var', label: 'Variáveis' },
+                { id: 'p-malhas', label: 'Malhas' },
+                { id: 'p-sp', label: 'Setpoints' },
+              ]}
               actions={
-                <label className="flex items-center gap-2 text-[12px] text-fg-2">
-                  <input
-                    type="checkbox"
-                    checked={onlyOut}
-                    onChange={(event) => {
-                      setOnlyOut(event.target.checked);
+                <>
+                  <label className="flex items-center gap-2 text-[12px] text-fg-2">
+                    <input
+                      type="checkbox"
+                      checked={onlyOut}
+                      onChange={(event) => {
+                        setOnlyOut(event.target.checked);
+                      }}
+                      className="size-4 accent-action"
+                    />
+                    Só fora da faixa
+                  </label>
+                  {/*
+                    O botão não abre caixa nenhuma: ele rola até a seção que
+                    tem o formulário. Uma janela por cima esconderia a tabela
+                    de onde o valor atual está, que é o que alguém olha antes
+                    de escrever um setpoint.
+                  */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      document
+                        .getElementById('p-sp')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="size-4 accent-action"
-                  />
-                  Só fora da faixa
-                </label>
+                    className="h-7 border border-action px-2.5 text-[12px] text-action-hover hover:bg-action/10"
+                  >
+                    Alterar setpoint
+                  </button>
+                </>
               }
             />
-            <div className="grid min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-              <Panel
-                help="processo.variaveis"
-                label={label}
-                title={<span className="text-[17px]">{label}</span>}
-                bodyClassName="flex min-h-0 flex-col"
-                // as contagens e o filtro subiram para o cabeçalho da tela
-                context="faixa · PV · SP, e a última hora de cada uma"
-              >
-                <div
-                  role="table"
-                  aria-label={`Variáveis de ${label}`}
-                  className="flex min-h-0 flex-1 flex-col"
+
+            {/*
+              Os chips das seções: o nome inteiro e o ponto do pior alarme.
+
+              Eles quebram para a linha de baixo quando a fila acaba, que é a
+              regra "nomes de variável sempre inteiros" no caso mais fácil dela
+              — a faixa de dez blocos de largura igual tinha de cortar
+              "Pré-secagem", o chip não.
+            */}
+            <nav aria-label="Seções da máquina" className="mb-3.5 flex flex-wrap gap-1.5">
+              {estados.map((estado) => (
+                <Chip
+                  key={estado.id}
+                  label={estado.label}
+                  priority={estado.out[0]?.priority ?? null}
+                  count={estado.out.length > 0 ? estado.out.length : null}
+                  selected={estado.id === area}
+                  title={
+                    estado.out.length === 0
+                      ? `${estado.label}: nada fora`
+                      : `${estado.label}: ${estado.out.map((item) => item.tag).join(', ')}`
+                  }
+                  onClick={() => {
+                    onSelectArea?.(estado.id);
+                  }}
+                />
+              ))}
+            </nav>
+
+            <PageSection id="p-var">
+              <div className="grid grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] items-start gap-4">
+                <Panel
+                  help="processo.variaveis"
+                  label={label}
+                  title={<span className="text-[17px]">{label}</span>}
+                  bodyClassName="flex min-h-0 flex-col"
+                  // as contagens e o filtro estão no cabeçalho da tela
+                  context="faixa · PV · SP, e a última hora de cada uma"
                 >
                   <div
-                    role="row"
-                    className={`${INSTRUMENT_GRID} border-b border-line pb-1.5 text-[11px] text-fg-3`}
+                    role="table"
+                    aria-label={`Variáveis de ${label}`}
+                    className="flex min-h-0 flex-1 flex-col"
                   >
-                    <span role="columnheader" className="min-w-0 truncate">
-                      Variável
-                    </span>
-                    {/* "Faixa · PV ▾ SP" não cabe em 1280; "Faixa" diz o que é */}
-                    <span role="columnheader" title="Faixa · PV ▾ SP" className="min-w-0 truncate">
-                      Faixa<span className="max-largo:hidden"> · PV ▾ SP</span>
-                    </span>
-                    <span role="columnheader" className="min-w-0 truncate text-right">
-                      PV
-                    </span>
-                    <span role="columnheader" className="min-w-0 truncate text-right">
-                      SP
-                    </span>
-                    <span
-                      role="columnheader"
-                      title="A API não informa o modo do controlador; a coluna diz se a TAG é malha."
-                      className="min-w-0 truncate"
+                    <div
+                      role="row"
+                      className={`${INSTRUMENT_GRID} border-b border-line pb-1.5 text-[11px] text-fg-3`}
                     >
-                      Malha
-                    </span>
-                    <span role="columnheader" className="min-w-0 truncate" title="Última 1 h">
-                      Última 1 h
-                    </span>
+                      <span role="columnheader" className="min-w-0 truncate">
+                        Variável
+                      </span>
+                      <span
+                        role="columnheader"
+                        title="Faixa · PV ▾ SP"
+                        className="min-w-0 truncate"
+                      >
+                        Faixa<span className="max-largo:hidden"> · PV ▾ SP</span>
+                      </span>
+                      <span role="columnheader" className="min-w-0 truncate text-right">
+                        PV
+                      </span>
+                      <span role="columnheader" className="min-w-0 truncate" title="Última 1 h">
+                        Última 1 h
+                      </span>
+                    </div>
+                    <div className="min-h-0 flex-1">
+                      {shown.length === 0 ? (
+                        <p className="py-4 text-[12px] text-fg-2">
+                          Nenhuma variável fora da faixa nesta seção.
+                        </p>
+                      ) : (
+                        shown.map((v, index) => {
+                          const group = groupOf(v);
+                          const value = pv.get(v.tag);
+                          const sp = value?.setpoint ?? null;
+                          return (
+                            <div key={v.tag} role="rowgroup">
+                              {index === 0 ||
+                              groupOf(shown[index - 1] as ProcessVariable) !== group ? (
+                                <div className="border-b border-line pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
+                                  {group}
+                                </div>
+                              ) : null}
+                              <InstrumentRow
+                                name={v.name}
+                                tag={v.tag}
+                                unit={v.unit}
+                                pv={value?.value ?? null}
+                                pvText={tagValue(value?.value, v.unit)}
+                                sp={sp}
+                                spText={sp === null ? '–' : tagValue(sp, v.unit)}
+                                mode={v.controlled ? 'malha' : null}
+                                limits={{ min: v.min, max: v.max, ...v.limits, target: v.target }}
+                                history={history.data?.get(v.tag) ?? []}
+                                priority={priorityOf(v.tag)}
+                                selected={tags.includes(v.tag)}
+                                onSelect={() => {
+                                  alternar(v.tag);
+                                }}
+                              />
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <p className="border-t border-line py-2.5 text-[11px] text-fg-3">
+                      Faixa clara = L–H · marcas = LL/HH · ▾ = SP · clique soma ou tira a variável
+                      do gráfico
+                    </p>
                   </div>
-                  <div className="min-h-0 flex-1">
-                    {shown.length === 0 ? (
-                      <p className="py-4 text-[12px] text-fg-2">
-                        Nenhuma variável fora da faixa nesta seção.
-                      </p>
-                    ) : (
-                      shown.map((v, index) => {
-                        const group = groupOf(v);
-                        const value = pv.get(v.tag);
-                        const sp = value?.setpoint ?? null;
-                        return (
-                          <div key={v.tag} role="rowgroup">
-                            {index === 0 ||
-                            groupOf(shown[index - 1] as ProcessVariable) !== group ? (
-                              <div className="border-b border-line pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
-                                {group}
-                              </div>
-                            ) : null}
-                            <InstrumentRow
-                              name={v.name}
-                              tag={v.tag}
-                              unit={v.unit}
-                              pv={value?.value ?? null}
-                              pvText={tagValue(value?.value, v.unit)}
-                              sp={sp}
-                              spText={sp === null ? '–' : tagValue(sp, v.unit)}
-                              mode={v.controlled ? 'malha' : null}
-                              limits={{ min: v.min, max: v.max, ...v.limits, target: v.target }}
-                              history={history.data?.get(v.tag) ?? []}
-                              priority={priorityOf(v.tag)}
-                              selected={v.tag === tag}
-                              onSelect={() => {
-                                onSelectTag(v.tag);
-                              }}
-                            />
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                  <p className="border-t border-line py-2.5 text-[11px] text-fg-3">
-                    Faixa clara = L–H · marcas = LL/HH · ▾ = SP · minigráfico com a banda L–H
-                  </p>
-                </div>
-              </Panel>
+                </Panel>
 
-              <Side
-                gateway={gateway}
-                area={area}
-                now={now}
-                tag={tag}
-                variables={variables}
-                loops={loops}
-                standing={standing}
-                setpoints={setpoints.changes}
-                history={history2}
-                onSelectTag={onSelectTag}
-                proposal={proposal}
-                onSimulate={onSimulate}
-                onWritten={() => {
-                  setReload((n) => n + 1);
-                }}
+                <Detalhe
+                  gateway={gateway}
+                  area={area}
+                  now={now}
+                  aba={aba}
+                  onAba={setAba}
+                  tags={tags}
+                  variables={variables}
+                  standing={standing}
+                  setpoints={setpoints.changes}
+                  onRemove={remover}
+                  onAdd={(t) => {
+                    setEscolhidas((atual) => [...(atual ?? padrao), t].slice(-MAX_TREND_TAGS));
+                  }}
+                />
+              </div>
+            </PageSection>
+
+            <PageSection id="p-malhas">
+              <SectionTitle
+                title="Malhas de controle"
+                hint="PV × SP, saída da malha de campo e saturação"
               />
-            </div>
+              <Malhas loops={loops} values={pv} priorityOf={priorityOf} />
+            </PageSection>
+
+            <PageSection id="p-sp">
+              <SectionTitle
+                title="Setpoints alterados no turno"
+                hint="registro auditado · motivo obrigatório"
+              />
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,620px)] items-start gap-4">
+                <Setpoints changes={daSecao} onSelectTag={onSelectTag} />
+                <SetpointPanel
+                  gateway={gateway}
+                  loops={loops}
+                  /*
+                    A malha do formulário é a que a tela está olhando.
+
+                    Primeiro a TAG que veio de fora, depois a primeira das
+                    escolhidas no gráfico que seja malha — que começam pelas em
+                    alarme — e só então a primeira malha do catálogo da seção.
+                    É a regra que o painel tinha quando morava na coluna
+                    lateral, e ela importa: a primeira malha do catálogo do
+                    preparo é a FIC-105, que o motor do simulador não move, e
+                    com ela o "Simular esta malha" abria a Simulação em outra
+                    malha sem dizer nada. O e2e da ida e volta pegou isso.
+                  */
+                  tag={
+                    tag && loops.some((l) => l.tag === tag)
+                      ? tag
+                      : (tags.find((t) => loops.some((l) => l.tag === t)) ?? loops[0]?.tag ?? null)
+                  }
+                  onTag={onSelectTag}
+                  proposal={proposal}
+                  onSimulate={onSimulate}
+                  onWritten={() => {
+                    setReload((n) => n + 1);
+                  }}
+                />
+              </div>
+            </PageSection>
           </>
         );
       }}
@@ -357,111 +525,88 @@ function AreaView({
   );
 }
 
-function Side({
+/**
+ * O detalhe fixo ao lado da tabela, com as duas abas.
+ *
+ * `sticky top-0`: a tabela de variáveis tem dezenas de linhas e a página rola
+ * inteira; sem isso, rolar para ver a décima variável levaria o gráfico dela
+ * para fora da tela. É o que o protótipo faz (`.panel.sticky`), e é o par
+ * natural de "só a página rola" — nada rola por dentro, mas o que serve de
+ * referência acompanha.
+ *
+ * A aba "Efeito na folha" existe onde há efeito medido na folha, que hoje é o
+ * refino: `JIC-101` contra Gurley e tração MD. Nas outras seções ela aparece
+ * desligada, com o motivo no `title` — esconder a aba faria parecer que o
+ * detalhe tem uma aba só, e escondê-la em silêncio é pior que mostrá-la
+ * desligada com a razão escrita.
+ */
+function Detalhe({
   gateway,
   area,
   now,
-  tag,
+  aba,
+  onAba,
+  tags,
   variables,
-  loops,
   standing,
   setpoints,
-  history,
-  onSelectTag,
-  proposal,
-  onSimulate,
-  onWritten,
+  onRemove,
+  onAdd,
 }: {
   readonly gateway: DataGateway;
   readonly area: string;
   readonly now: number;
-  readonly tag: string | null;
+  readonly aba: Aba;
+  readonly onAba: (aba: Aba) => void;
+  readonly tags: readonly string[];
   readonly variables: readonly ProcessVariable[];
-  readonly loops: readonly ProcessVariable[];
   readonly standing: readonly Alarm[];
-  readonly setpoints: React.ComponentProps<typeof SetpointPanel>['history'];
-  readonly history: React.ComponentProps<typeof SetpointPanel>['history'];
-  readonly onSelectTag: (tag: string | null) => void;
-  readonly proposal: WhatIfChange | null;
-  readonly onSimulate: ((tag: string) => void) | undefined;
-  readonly onWritten: () => void;
+  readonly setpoints: readonly SetpointChange[];
+  /** O × do chip tira a TAG do gráfico, e não mexe na TAG da tela. */
+  readonly onRemove: (tag: string) => void;
+  readonly onAdd: (tag: string) => void;
 }) {
-  const areaTags = useMemo(() => new Set(variables.map((v) => v.tag)), [variables]);
-  /** Começa pela TAG escolhida e pelas que estão em alarme na seção. */
-  const [tags, setTags] = useState<string[]>(() => {
-    const alarmed = standing.map((a) => a.tag).filter((t) => areaTags.has(t));
-    const fill = [...loops, ...variables].map((v) => v.tag);
-    const start = [...new Set([...(tag && areaTags.has(tag) ? [tag] : []), ...alarmed, ...fill])];
-    return start.slice(0, 3);
-  });
-  const [lastTag, setLastTag] = useState(tag);
-  if (tag !== lastTag) {
-    setLastTag(tag);
-    if (tag && !tags.includes(tag)) setTags((list) => [tag, ...list].slice(0, MAX_TREND_TAGS));
-  }
+  const folha = area === 'preparo';
 
-  const setpointTag =
-    tag && loops.some((l) => l.tag === tag)
-      ? tag
-      : (tags.find((t) => loops.some((l) => l.tag === t)) ?? null);
-
-  /**
-   * A coluna rola, e a tendência tem altura mínima.
-   *
-   * Os painéis daqui têm altura fixa e a tendência ficava com o que sobrasse —
-   * que, com o painel do "e se" embaixo, era zero: o bloco aparecia só com o
-   * cabeçalho, e o gráfico simplesmente não existia. Agora ela cresce quando há
-   * espaço, para de encolher em 300 px, e se a soma não couber quem rola é a
-   * coluna.
-   */
   return (
-    /*
-      Sem `min-h-0` na coluna.
-
-      `min-h-0` existe para deixar um filho de flex **encolher abaixo do
-      conteúdo** — é o que um container de rolagem precisa. Sem rolagem própria,
-      ele vira o contrário: a coluna encolhe para a altura da linha da grade e o
-      conteúdo sai por baixo, desenhando por cima do que vier depois. Medido:
-      1.603 px de conteúdo numa coluna de 1.568.
-    */
-    <div className="flex flex-col gap-4">
-      {area === 'preparo' ? (
+    <div className="sticky top-0 flex flex-col gap-3">
+      <Seg
+        label="Detalhe da variável"
+        value={aba}
+        onChange={onAba}
+        options={[
+          { value: 'tendencia', label: 'Tendência' },
+          {
+            value: 'folha',
+            label: 'Efeito na folha',
+            disabled: !folha,
+            title: folha
+              ? 'A energia de refino contra os ensaios que ela move'
+              : 'O efeito medido na folha existe para o refino (JIC-101 × Gurley e tração MD). Nesta seção não há ensaio de laboratório ligado às variáveis.',
+          },
+        ]}
+      />
+      {aba === 'folha' && folha ? (
         <RefiningEffect
           gateway={gateway}
           now={now}
           setpoints={setpoints}
-          className="h-[288px] shrink-0"
+          className="min-h-[420px]"
         />
-      ) : null}
-      <TrendStack
-        gateway={gateway}
-        tags={tags}
-        now={now}
-        fixedTags={FIXED_TAGS}
-        options={variables.map((v) => ({ tag: v.tag, name: v.name }))}
-        setpoints={setpoints}
-        alarms={standing}
-        onAdd={(t) => {
-          setTags((list) => [...list, t].slice(0, MAX_TREND_TAGS));
-        }}
-        onRemove={(t) => {
-          setTags((list) => list.filter((item) => item !== t));
-        }}
-        className="min-h-[300px] flex-1 shrink-0"
-      />
-      <SetpointPanel
-        gateway={gateway}
-        loops={loops}
-        tag={setpointTag}
-        onTag={(t) => {
-          onSelectTag(t);
-        }}
-        history={history}
-        proposal={proposal}
-        onSimulate={onSimulate}
-        onWritten={onWritten}
-        className={area === 'preparo' ? 'min-h-[300px] shrink-0' : 'min-h-[420px] shrink-0'}
-      />
+      ) : (
+        <TrendStack
+          gateway={gateway}
+          tags={tags}
+          now={now}
+          fixedTags={FIXED_TAGS}
+          options={variables.map((v) => ({ tag: v.tag, name: v.name }))}
+          setpoints={setpoints}
+          alarms={standing}
+          onAdd={onAdd}
+          onRemove={onRemove}
+          className="min-h-[420px]"
+        />
+      )}
     </div>
   );
 }

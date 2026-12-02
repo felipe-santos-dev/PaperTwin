@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   gradeInForceAt,
   gsmTolerance,
@@ -12,15 +12,17 @@ import type { DataGateway } from '../api/gateway';
 import type { ReelView } from '../api/process';
 import { fraction } from '../ui/chart/scale';
 import { seriesOf, valueAt, type Point } from '../ui/chart/series';
-import { Sparkline } from '../ui/chart/Sparkline';
-import { hhmm, int, num, tagValue } from '../ui/format';
+import { hhmm, int, num } from '../ui/format';
+import { Lanes } from '../ui/Lanes';
 import { PageHeader } from '../ui/PageHeader';
-import { PageSection } from '../ui/SectionTitle';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
 import { useWidth } from '../ui/useWidth';
 import { breakMarks, merge, outRuns, reelLength, reelSpan, type Span } from './bobinas/derive';
+import { Destino } from './bobinas/Destino';
+import { Rastreabilidade } from './bobinas/Rastreabilidade';
 
 /**
  * Bobinas — o que saiu da máquina, bobina a bobina.
@@ -50,43 +52,42 @@ const QCS = [
 
 const REELS = 24;
 
+/** Quantas bobinas a lista mostra antes do "ver todas ›". */
+const PRIMEIRAS = 10;
+
 export function BobinasScreen({ gateway, selected, onSelect, onOpenBreak }: BobinasScreenProps) {
   const data = useResource(
     useCallback(
       async (signal: AbortSignal) => {
-        const [reels, values, breaks, holds, grades] = await Promise.all([
+        const [reels, values, breaks, holds, grades, alarms, setpoints] = await Promise.all([
           gateway.reels({ limit: REELS }, signal),
           gateway.processValues({}, signal),
           gateway.webBreaks({ limit: 100 }, signal),
           gateway.reelHolds(signal),
           gateway.gradeChanges({ limit: 20 }, signal),
+          // a rastreabilidade pergunta o que aconteceu na máquina enquanto a bobina enrolava
+          gateway.alarms({ limit: 200 }, signal),
+          gateway.setpointChanges({ limit: 100 }, signal),
         ]);
         const now = Date.parse(values.ts);
         const oldest = reels.reels.at(-1);
         const from = oldest ? Date.parse(oldest.startedAt) : now - 3_600_000;
         const query = { from: new Date(from), to: new Date(now), buckets: 720 };
-        if (reels.reels.length === 0)
-          return {
-            reels: reels.reels,
-            values,
-            breaks: breaks.webBreaks,
-            holds: holds.holds,
-            grades: grades.gradeChanges,
-            trends: [],
-            now,
-          };
-        const trends = await Promise.all(
-          QCS.map((item) => gateway.tagTrend(item.tag, query, signal).catch(() => null)),
-        );
-        return {
+        const comum = {
           reels: reels.reels,
           values,
           breaks: breaks.webBreaks,
           holds: holds.holds,
           grades: grades.gradeChanges,
-          trends,
+          alarms: alarms.alarms,
+          setpoints: setpoints.changes,
           now,
         };
+        if (reels.reels.length === 0) return { ...comum, trends: [] };
+        const trends = await Promise.all(
+          QCS.map((item) => gateway.tagTrend(item.tag, query, signal).catch(() => null)),
+        );
+        return { ...comum, trends };
       },
       [gateway],
     ),
@@ -132,11 +133,12 @@ export function BobinasScreen({ gateway, selected, onSelect, onOpenBreak }: Bobi
                 </>
               }
               index={[
-                { id: 'b-lista', label: 'Bobinas do dia' },
-                { id: 'b-perfil', label: 'Perfil da bobina' },
+                { id: 'b-prod', label: 'Produção' },
+                { id: 'b-mapa', label: 'Mapa CD×MD' },
+                { id: 'b-rast', label: 'Rastreabilidade' },
               ]}
             />
-            <PageSection id="b-lista">
+            <PageSection id="b-prod">
               <ReelList
                 reels={result.reels}
                 holds={result.holds}
@@ -151,24 +153,73 @@ export function BobinasScreen({ gateway, selected, onSelect, onOpenBreak }: Bobi
               />
             </PageSection>
             {pick ? (
-              <PageSection id="b-perfil">
-                {/* `min-h-88`: com a pagina rolando, painel que nao cabe cresce */}
-                <div className="grid min-h-88 grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-                  <CdPanel
-                    gateway={gateway}
-                    reel={pick}
-                    hold={result.holds.find((hold) => hold.reelNumber === pick.number) ?? null}
-                    now={result.now}
-                    speed={speed}
-                    outside={QCS.some(
-                      (item, i) =>
-                        outOf(series[i] ?? [], item.tag, reelSpan(pick, result.now), result.grades)
-                          .runs.length > 0,
-                    )}
+              <>
+                <PageSection id="b-mapa">
+                  <SectionTitle
+                    title={`Bobina ${String(pick.number)}`}
+                    hint={
+                      <>
+                        {hhmm(pick.startedAt)}–
+                        {pick.endedAt === null ? 'agora' : hhmm(pick.endedAt)}
+                        {reelLength(pick, result.now, speed) !== null
+                          ? ` · ${num((reelLength(pick, result.now, speed) ?? 0) / 1000, 1)} km`
+                          : ''}
+                        {' · '}
+                        {result.holds.find((hold) => hold.reelNumber === pick.number)?.reason ??
+                          pick.dispositionReason ??
+                          (pick.endedAt === null
+                            ? 'na Pope; o destino é decidido quando ela fecha'
+                            : 'dentro da especificação')}
+                      </>
+                    }
                   />
-                  <MdProfile reel={pick} series={series} grades={result.grades} now={result.now} />
-                </div>
-              </PageSection>
+                  {/* `min-h-88`: com a pagina rolando, painel que nao cabe cresce */}
+                  <div className="grid min-h-88 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-4">
+                    <CdPanel
+                      gateway={gateway}
+                      reel={pick}
+                      hold={result.holds.find((hold) => hold.reelNumber === pick.number) ?? null}
+                      now={result.now}
+                      speed={speed}
+                      outside={QCS.some(
+                        (item, i) =>
+                          outOf(
+                            series[i] ?? [],
+                            item.tag,
+                            reelSpan(pick, result.now),
+                            result.grades,
+                          ).runs.length > 0,
+                      )}
+                    />
+                    <MdProfile
+                      reel={pick}
+                      series={series}
+                      grades={result.grades}
+                      now={result.now}
+                      speed={speed}
+                    />
+                  </div>
+                </PageSection>
+                <PageSection id="b-rast">
+                  <SectionTitle
+                    title="Rastreabilidade"
+                    hint="o que aconteceu na máquina enquanto a bobina enrolava, e onde o dia parou"
+                  />
+                  <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] items-start gap-4">
+                    <Rastreabilidade
+                      reel={pick}
+                      now={result.now}
+                      breaks={result.breaks}
+                      grades={result.grades}
+                      setpoints={result.setpoints}
+                      alarms={result.alarms}
+                      holds={result.holds}
+                      onOpenBreak={onOpenBreak}
+                    />
+                    <Destino reels={fechadas} holds={result.holds} />
+                  </div>
+                </PageSection>
+              </>
             ) : null}
           </>
         );
@@ -244,6 +295,7 @@ function ReelList({
   readonly onSelect: (number: number) => void;
   readonly onOpenBreak: ((id: string) => void) | undefined;
 }) {
+  const [tudo, setTudo] = useState(false);
   const holdOf = new Map(holds.map((hold) => [hold.reelNumber, hold]));
   const lengths = reels.map((reel) => reelLength(reel, now, speed));
   const longest = Math.max(1, ...lengths.map((value) => value ?? 0));
@@ -282,15 +334,14 @@ function ReelList({
         </span>
       }
       /*
-        Altura **máxima**, não fixa.
+        Sem altura máxima, e sem rolagem.
 
-        `h-142` reservava 568 px mesmo com seis bobinas na lista, e sobravam uns
-        300 px de painel vazio embaixo da tabela — espaço que a tela precisa
-        para o mapa CD e o perfil MD, logo abaixo. Com `max-h`, o painel cresce
-        com o conteúdo até o mesmo teto, e a rolagem interna continua valendo
-        quando as 24 bobinas chegam.
+        `max-h-142` existia para a lista de 24 bobinas não empurrar o mapa CD
+        para fora da tela, e o preço era rolagem dentro do painel — que é
+        justamente o que a regra "só a página rola" proíbe. Agora a lista mostra
+        as primeiras e oferece "ver todas ›": o painel tem a altura do que
+        mostra, e quem quer as 24 pede.
       */
-      className="max-h-142"
       bodyClassName="flex min-h-0 flex-col"
     >
       <div className="grid grid-cols-[58px_52px_minmax(0,1fr)_104px_56px] items-end gap-x-2 text-[11px] text-fg-3 largo:grid-cols-[68px_62px_minmax(0,1fr)_124px_64px]">
@@ -327,7 +378,7 @@ function ReelList({
         <span className="text-right font-mono">massa</span>
       </div>
       <ul className="min-h-0 flex-1">
-        {reels.map((reel, index) => {
+        {(tudo ? reels : reels.slice(0, PRIMEIRAS)).map((reel, index) => {
           const span = reelSpan(reel, now);
           const length = lengths[index] ?? null;
           const barW = length === null ? 0 : fraction(length, 0, scaleM);
@@ -448,6 +499,23 @@ function ReelList({
         })}
       </ul>
 
+      {reels.length > PRIMEIRAS ? (
+        <button
+          type="button"
+          onClick={() => {
+            setTudo((valor) => !valor);
+          }}
+          className="mt-1 self-start text-[12px] text-action hover:text-action-hover"
+        >
+          {tudo ? '‹ mostrar as primeiras' : 'ver todas ›'}{' '}
+          <span className="font-mono text-fg-3">
+            {tudo
+              ? `${String(reels.length)} de ${String(reels.length)}`
+              : `${String(PRIMEIRAS)} de ${String(reels.length)}`}
+          </span>
+        </button>
+      ) : null}
+
       <Quebras breaks={breaks} onOpenBreak={onOpenBreak} />
     </Panel>
   );
@@ -557,53 +625,26 @@ function CdPanel({
       title="Umidade CD × MD"
       label="Umidade CD × MD"
       /*
-        O contexto era um `flex` de pedaços que não encolhem.
+        O cabeçalho ficou com o que é do mapa.
 
-        Bobina, janela, comprimento, massa e o chip de retenção, todos
-        `shrink-0` por serem filhos de flex sem `min-w-0`: a linha estourava a
-        caixa e subia por cima da legenda à direita. Como texto corrido num
-        `truncate`, ela cede pelo fim — e o fim é a massa, que a tabela acima já
-        mostra.
+        Bobina, janela, comprimento e o motivo da retenção subiram para o título
+        da seção, que fala da bobina escolhida e vale para os dois painéis. Aqui
+        fica a massa — que o mapa não mostra — e o veredito do QCS, que é a
+        pergunta que o mapa responde.
       */
       context={
         <span className="min-w-0 truncate">
-          bobina <span className="font-mono text-fg">{reel.number}</span> ·{' '}
-          <span className="font-mono">
-            {hhmm(reel.startedAt)}–{open ? 'agora' : hhmm(reel.endedAt)}
-          </span>
-          {length !== null ? (
-            <>
-              {' '}
-              · <span className="font-mono">{num(length / 1000, 1)}</span> km
-            </>
-          ) : null}
           {reel.weightT ? (
             <>
-              {' '}
-              · <span className="font-mono">{num(reel.weightT, 1)}</span> t
+              <span className="font-mono text-fg">{num(reel.weightT, 1)}</span> t ·{' '}
             </>
           ) : null}
-          {hold ? (
-            <span
-              className={`px-1.5 text-[11px] ${hold.status === 'retida' ? 'bg-spec-out text-[#1a0a14]' : 'border border-spec-out text-fg'}`}
-            >
-              {hold.status}
-            </span>
-          ) : null}
+          {open ? 'na Pope' : (hold?.status ?? reel.disposition ?? 'fechada')}
         </span>
       }
       aside={
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate">
-            {hold
-              ? `${hold.reason} · `
-              : reel.dispositionReason
-                ? `${reel.dispositionReason} · `
-                : open
-                  ? 'A bobina está na Pope. O destino é decidido quando ela fecha. · '
-                  : ''}
-            {outside ? 'QCS fora em trecho da bobina' : 'QCS dentro em toda a bobina'}
-          </span>
+        <span className="min-w-0 truncate">
+          {outside ? 'QCS fora em trecho da bobina' : 'QCS dentro em toda a bobina'}
         </span>
       }
       bodyClassName="min-h-0"
@@ -615,8 +656,18 @@ function CdPanel({
   );
 }
 
+/** A célula debaixo do cursor no mapa CD. */
+interface Celula {
+  readonly row: number;
+  readonly col: number;
+  readonly value: number;
+  readonly x: number;
+  readonly y: number;
+}
+
 function CdGrid({ map, lengthM }: { readonly map: CdMap; readonly lengthM: number | null }) {
   const [ref, width] = useWidth<HTMLDivElement>(900);
+  const [at, setAt] = useState<Celula | null>(null);
   const variable = processVariable(map.tag);
   const lo = variable?.limits.l ?? 4.3;
   const hi = variable?.limits.h ?? 5.3;
@@ -638,12 +689,41 @@ function CdGrid({ map, lengthM }: { readonly map: CdMap; readonly lengthM: numbe
         <span>{int(map.widthM / 2)} m</span>
         <span>LA</span>
       </div>
-      <div ref={ref} className="min-w-0 flex-1">
+      <div ref={ref} className="relative min-w-0 flex-1">
         <svg
           role="img"
           aria-label={`Mapa de umidade da bobina ${String(map.reelNumber)}`}
           width={width}
           height={height}
+          /*
+            A leitura é um estado só, e não mil `<title>`.
+
+            O mapa tem 60 × 18 células. Um `<title>` por retângulo seriam 1.080
+            nós a mais no DOM para mostrar a mesma coisa com o atraso do balão
+            nativo do navegador — e o balão nativo não dá para formatar o valor
+            em português nem dizer em que quilômetro da bobina a célula está.
+            A linha e a coluna saem da posição do cursor, por divisão.
+          */
+          onMouseMove={(event) => {
+            const caixa = event.currentTarget.getBoundingClientRect();
+            const c = Math.floor(((event.clientX - caixa.left) / caixa.width) * cols);
+            const r = Math.floor(((event.clientY - caixa.top) / caixa.height) * rows);
+            const value = map.values[r]?.[c];
+            if (value === undefined) {
+              setAt(null);
+              return;
+            }
+            setAt({
+              row: r,
+              col: c,
+              value,
+              x: event.clientX - caixa.left,
+              y: event.clientY - caixa.top,
+            });
+          }}
+          onMouseLeave={() => {
+            setAt(null);
+          }}
         >
           {map.values.map((row, r) =>
             row.map((v, c) => (
@@ -657,7 +737,46 @@ function CdGrid({ map, lengthM }: { readonly map: CdMap; readonly lengthM: numbe
               />
             )),
           )}
+          {at ? (
+            <rect
+              aria-hidden="true"
+              x={at.col * cw}
+              y={at.row * ch}
+              width={cw + 0.5}
+              height={ch + 0.5}
+              fill="none"
+              stroke="var(--color-fg)"
+            />
+          ) : null}
         </svg>
+        {at ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute z-10 border border-line-strong bg-chrome px-2 py-1 text-[11px] whitespace-nowrap shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+            style={{
+              left: at.x > width - 150 ? undefined : at.x + 10,
+              right: at.x > width - 150 ? width - at.x + 10 : undefined,
+              top: Math.min(at.y + 10, height - 40),
+            }}
+          >
+            <span className="font-mono text-[12px] font-semibold text-fg">
+              {num(at.value, 2)} %
+            </span>
+            <span className="ml-2 text-fg-2">
+              zona CD <span className="font-mono">{at.row + 1}</span> de{' '}
+              <span className="font-mono">{rows}</span>
+              {lengthM !== null ? (
+                <>
+                  {' · '}
+                  <span className="font-mono">
+                    {num(((at.col + 0.5) / cols) * (lengthM / 1000), 1)}
+                  </span>{' '}
+                  km
+                </>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
         <div className="mt-1.5 flex justify-between font-mono text-[10px] text-fg-3">
           <span>0 km</span>
           <span>MD →</span>
@@ -679,97 +798,113 @@ function CdGrid({ map, lengthM }: { readonly map: CdMap; readonly lengthM: numbe
 
 /* --------------------------------------------------------------- perfil MD */
 
+/**
+ * Perfil MD das três propriedades do QCS, em faixas empilhadas.
+ *
+ * É o `Lanes` da fase 1 no uso para o qual ele foi desenhado: três grandezas
+ * diferentes, um eixo só — aqui o eixo é **comprimento**, não tempo —, cada uma
+ * com a banda de tolerância ao fundo e a escala de catálogo.
+ *
+ * A escala vem de `lo`/`hi`, e não dos dados, de propósito. Duas bobinas da
+ * mesma gramatura com escalas ajustadas a cada uma fariam perfis idênticos
+ * parecerem diferentes, e é justamente comparando bobinas que alguém usa esta
+ * seção.
+ */
 function MdProfile({
   reel,
   series,
   grades,
   now,
+  speed,
 }: {
   readonly reel: ReelView;
   readonly series: readonly (readonly Point[])[];
   readonly grades: readonly GradeChange[];
   readonly now: number;
+  readonly speed: number | null;
 }) {
-  const [ref, width] = useWidth<HTMLDivElement>(470);
   const span = reelSpan(reel, now);
-  const length = reel.lengthM;
+  const length = reelLength(reel, now, speed);
+  const km = length !== null && length > 0 ? length / 1000 : null;
+
+  const lanes = QCS.map((item, i) => {
+    const variable = processVariable(item.tag);
+    const [lo, hi] = toleranceOf(item.tag, grades, span.from);
+    const points = series[i] ?? [];
+    /**
+     * `null` é buraco, e não NaN.
+     *
+     * `Lanes` corta a linha no `null` em vez de atravessar o vão com uma reta —
+     * um trecho de bobina que o historiador não cobre não tem perfil, e ligar
+     * as duas pontas inventaria um que ninguém mediu.
+     */
+    const samples = Array.from({ length: 160 }, (_, k) =>
+      valueAt(points, span.from + (k / 159) * (span.to - span.from)),
+    );
+    const value = reel[item.key];
+    const unit = variable?.unit ?? '';
+    const out = value !== null && ((lo !== null && value < lo) || (hi !== null && value > hi));
+    const dominio =
+      lo !== null && hi !== null ? padDomain(lo, hi, samples) : ([null, null] as const);
+
+    return {
+      name: item.label,
+      tag: lo !== null && hi !== null ? `tol. ${num(lo, 1)}–${num(hi, 1)}` : item.tag,
+      values: samples,
+      band: lo !== null && hi !== null ? ([lo, hi] as const) : null,
+      lo: dominio[0],
+      hi: dominio[1],
+      value: value === null ? '—' : num(value, unit === 'g/m²' || unit === '%' ? 2 : 1),
+      sub: unit,
+      ...(out ? { valueColor: 'var(--color-spec-out)' } : {}),
+    };
+  });
+
+  const vazio = lanes.every((lane) => lane.values.every((v) => v === null));
 
   return (
     <Panel
       help="bobinas.perfil"
       title="Perfil MD · média CD"
-      aside="QCS · banda = tolerância"
+      context="banda = tolerância"
+      aside="eixo = comprimento da bobina"
       bodyClassName="flex min-h-0 flex-col"
     >
-      {QCS.map((item, i) => {
-        const variable = processVariable(item.tag);
-        const [lo, hi] = toleranceOf(item.tag, grades, span.from);
-        const points = series[i] ?? [];
-        const samples = Array.from(
-          { length: 160 },
-          (_, k) => valueAt(points, span.from + (k / 159) * (span.to - span.from)) ?? Number.NaN,
-        );
-        const value = reel[item.key];
-        const unit = variable?.unit ?? '';
-        const out = value !== null && ((lo !== null && value < lo) || (hi !== null && value > hi));
-        return (
-          <div
-            key={item.tag}
-            className="grid flex-1 grid-cols-[88px_minmax(0,1fr)_76px] items-center gap-2 border-t border-line largo:grid-cols-[104px_minmax(0,1fr)_88px] largo:gap-3"
-          >
-            <div className="min-w-0">
-              <div className="truncate text-[12px]">{item.label}</div>
-              <div className="truncate font-mono text-[10px] text-fg-3">
-                {lo !== null && hi !== null ? `tolerância ${num(lo, 1)}–${num(hi, 1)}` : '—'}
-              </div>
-            </div>
-            <div ref={i === 0 ? ref : undefined} className="min-w-0">
-              {samples.some(Number.isFinite) ? (
-                <Sparkline
-                  values={samples}
-                  band={lo !== null && hi !== null ? { lo, hi } : null}
-                  {...(variable
-                    ? { domain: padDomain(lo ?? variable.min, hi ?? variable.max, samples) }
-                    : {})}
-                  width={width}
-                  height={46}
-                  bandColor="#1a2028"
-                  color="var(--color-fg-2)"
-                  label={`Perfil MD de ${item.label.toLowerCase()} da bobina ${String(reel.number)}`}
-                />
-              ) : (
-                <p className="text-[11px] text-fg-3">
-                  sem tendência no historiador para esta bobina
-                </p>
-              )}
-            </div>
-            <div className="text-right">
-              <span className={`font-mono text-[14px] ${out ? 'text-spec-out' : ''}`}>
-                {tagValue(value, unit)}
-              </span>
-              <span className="ml-1 text-[11px] text-fg-2">{unit}</span>
-            </div>
-          </div>
-        );
-      })}
-      <div className="grid grid-cols-[88px_minmax(0,1fr)_76px] gap-2 pt-2 font-mono text-[10px] text-fg-3 largo:grid-cols-[104px_minmax(0,1fr)_88px] largo:gap-3">
-        <span />
-        <span className="flex justify-between">
-          <span>0</span>
-          <span>km</span>
-          <span>
-            {length !== null && length > 0 ? `${num(length / 1000, 1)} km` : 'em formação'}
-          </span>
-        </span>
-      </div>
+      {/*
+        O `Lanes` é desenhado mesmo sem série, e isso não é descuido.
+
+        O nome da propriedade, a tolerância do catálogo e a média da bobina — que
+        vem da própria bobina, não do historiador — são dado real, e são o que
+        alguém olha primeiro. Esconder as três porque o historiador não cobre a
+        janela trocaria três informações por uma frase. O que falta é a curva, e
+        é só isso que a frase embaixo diz.
+      */}
+      <Lanes
+        lanes={lanes}
+        xLabels={
+          km === null
+            ? ['0 km', 'em formação']
+            : ['0 km', `${num(km / 3, 1)} km`, `${num((2 * km) / 3, 1)} km`, `${num(km, 1)} km`]
+        }
+        laneHeight={112}
+        labelWidth={120}
+        valueWidth={84}
+        label={`Perfil MD da bobina ${String(reel.number)}`}
+      />
+      {vazio ? (
+        <p className="pt-2 text-[12px] text-fg-2">
+          Sem curva: o historiador não cobre a janela desta bobina. Os números à direita são as
+          médias que a própria bobina trouxe.
+        </p>
+      ) : null}
     </Panel>
   );
 }
 
 /** A tolerância com folga, aberta até onde a série for: valor fora não some do gráfico. */
-function padDomain(lo: number, hi: number, values: readonly number[]): [number, number] {
+function padDomain(lo: number, hi: number, values: readonly (number | null)[]): [number, number] {
   const pad = (hi - lo) * 0.6;
-  const finite = values.filter(Number.isFinite);
+  const finite = values.filter((v): v is number => v !== null && Number.isFinite(v));
   const min = Math.min(lo - pad, ...finite.map((v) => v - pad * 0.3));
   const max = Math.max(hi + pad, ...finite.map((v) => v + pad * 0.3));
   return [min, max];

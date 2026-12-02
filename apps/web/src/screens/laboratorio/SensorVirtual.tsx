@@ -21,7 +21,9 @@ import type { QualityReport } from '../../api/process';
  *   tracejado vertical é quando cada laudo ficou pronto.
  * O cabeçalho leva só a TAG: em 1440 o painel tem ~560 px, e "estimativa entre
  * análises" ao lado do título e do viés fazia as três coisas se sobreporem. O
- * que a frase diz está no rodapé e na ajuda, onde ela cabe inteira.
+ * que a frase diz está no rodapé e na ajuda, onde ela cabe inteira. Na fase 3 a
+ * coluna do sensor passou a ter 300 px no piso de 1.280, e aí nem o viés cabia
+ * mais ao lado do título: a calibração desceu para o corpo do painel.
  *
  * - Onde a linha **degrau** é onde um laudo entrou e mudou o viés. O degrau é
  *   o sensor sendo corrigido, não um defeito do desenho.
@@ -81,22 +83,6 @@ export function SensorVirtual({
       title="Sensor virtual · tração MD"
       label="Sensor virtual de tração MD"
       context={<span className="font-mono whitespace-nowrap text-fg">{quality.tag}</span>}
-      aside={
-        <span className="whitespace-nowrap">
-          {calibration.samples > 0 ? (
-            <>
-              viés{' '}
-              <span className="font-mono text-fg">
-                {calibration.bias >= 0 ? '+' : '−'}
-                {num(Math.abs(calibration.bias), 2)}
-              </span>{' '}
-              · <span className="font-mono text-fg">{calibration.samples}</span> laudos
-            </>
-          ) : (
-            'sem laudo: só o modelo'
-          )}
-        </span>
-      }
       className={className}
       bodyClassName="flex min-h-0 flex-col gap-2"
     >
@@ -197,6 +183,32 @@ export function SensorVirtual({
           </svg>
         </div>
       </div>
+
+      {/*
+        A calibração desceu do cabeçalho para cá.
+
+        Ela era o `aside` do `Panel`, e no layout novo a coluna do sensor tem
+        300 px no piso de 1.280: "Sensor virtual · tração MD" mais a TAG já
+        tomam a linha inteira, e o viés saía 11 px pela borda do painel e
+        cruzava o "?" — foi o que o `largura.spec.ts` mediu em 1280 e 1366.
+        Aqui ela tem a largura do painel e pode quebrar em duas linhas, que é o
+        que uma frase faz quando falta espaço.
+      */}
+      <p className="text-[11px] text-fg-3">
+        {calibration.samples > 0 ? (
+          <>
+            calibração: viés{' '}
+            <span className="font-mono text-fg">
+              {calibration.bias >= 0 ? '+' : '−'}
+              {num(Math.abs(calibration.bias), 2)}
+            </span>{' '}
+            {quality.unit} · <span className="font-mono text-fg">{calibration.samples}</span>{' '}
+            {calibration.samples === 1 ? 'laudo' : 'laudos'}
+          </>
+        ) : (
+          'calibração: sem laudo ainda — só o modelo'
+        )}
+      </p>
 
       <p className="text-[11px] leading-snug text-fg-3">
         Modelo de regime do ganho medido ({quality.model.terms.map((term) => term.tag).join(', ')})

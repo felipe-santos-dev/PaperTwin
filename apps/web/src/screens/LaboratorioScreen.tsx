@@ -5,10 +5,12 @@ import type { DataGateway } from '../api/gateway';
 import type { QualityReport, ReelView } from '../api/process';
 import { fraction, linear } from '../ui/chart/scale';
 import { seriesOf, type Point } from '../ui/chart/series';
+import { Chip } from '../ui/Chip';
 import { hhmm, num } from '../ui/format';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
 import { digits } from '../ui/tagScale';
 import { useResource } from '../ui/useResource';
 import { useWidth } from '../ui/useWidth';
@@ -19,20 +21,24 @@ import {
   scheduled,
   stateOf,
   typicalReelMs,
-  type CellState,
 } from './laboratorio/derive';
+import { Jumbos, PRINCIPAIS } from './laboratorio/Jumbos';
+import { Laudos } from './laboratorio/Laudos';
 import { SensorVirtual } from './laboratorio/SensorVirtual';
 
 /**
  * Laboratório — os ensaios por bobina.
  *
- * A matriz bobina × ensaio é o visual principal: cada célula é a posição do
- * resultado dentro da especificação. Ao lado, a carta de controle do ensaio
- * escolhido, a fila e a comparação com o QCS.
+ * A página tem três seções. **Carta**: a lista de jumbos com as seis
+ * propriedades principais, a carta de controle grande no meio e, à direita, o
+ * sensor virtual e a fila. **Laboratório × QCS online**: a diferença por bobina
+ * entre o laudo e o scanner. **Histórico de laudos**: todas as propriedades, em
+ * tabela.
  *
- * A API não tem laboratório: todos os resultados são dado fixo, ancorados nas
- * bobinas reais, e cada painel leva o selo. A comparação lab × QCS põe lado a
- * lado o QCS real e o ensaio fixo, com a fonte de cada um escrita.
+ * A API tem um ensaio só — a tração MD, que virou entidade na Fase 7. Os outros
+ * dezoito são dado fixo ancorado nas bobinas reais, e a tela diz qual é qual na
+ * lista e na tabela. O selo DEMONSTRAÇÃO da barra diz, uma vez, que nesta
+ * sessão os números são de demonstração.
  */
 
 const ROWS = 12;
@@ -71,10 +77,10 @@ export function LaboratorioScreen({ gateway }: { readonly gateway: DataGateway }
               .catch(() => null)
           : null;
         /**
-         * A coluna da tração MD passa a mostrar os laudos de verdade.
+         * A coluna da tração MD mostra os laudos de verdade.
          *
          * Duas versões do mesmo ensaio na mesma tela — um número fixo na
-         * matriz e um laudo na API — seria a pior forma de meia-verdade. Os
+         * lista e um laudo na API — seria a pior forma de meia-verdade. Os
          * resultados da API substituem os ilustrativos daquela TAG, e só
          * daquela.
          */
@@ -138,20 +144,23 @@ function LabView({
    * A tela abre no ensaio que é medido de verdade.
    *
    * Antes ela abria no ensaio da bobina retida, que é o que alguém viria
-   * olhar. A Fase 7 inverte essa ordem por um motivo que vale enquanto durar:
+   * olhar. A Fase 7 inverteu essa ordem por um motivo que vale enquanto durar:
    * a retenção sai de dado **ilustrativo**, e deixar o dado fixo decidir o que
    * a tela mostra na frente do único ensaio medido seria pôr a demonstração à
-   * frente da medida. Quando o Cobb₆₀ também for medido, a retida volta a
-   * ganhar a vez.
+   * frente da medida.
    */
   const [selected, setSelected] = useState<string>(
     quality ? TENSILE_TAG : (held?.tag ?? lab.specs[0]?.tag ?? ''),
   );
+  /** A bobina em destaque na carta; `null` destaca a mais recente. */
+  const [reel, setReel] = useState<number | null>(null);
   const spec = lab.specs.find((s) => s.tag === selected) ?? lab.specs[0];
+  const destaque = reel ?? rows[0]?.number ?? null;
 
-  const células = rows.flatMap((reel) => lab.specs.map((item) => cellOf(item, reel, lab.results)));
+  const células = rows.flatMap((item) => lab.specs.map((s) => cellOf(s, item, lab.results)));
   const fora = células.filter((c) => c.state === 'fora').length;
   const limite = células.filter((c) => c.state === 'limite').length;
+  const fila = queueItems(reels, lab.specs, lab.results, holds, now);
 
   return (
     <>
@@ -165,232 +174,71 @@ function LabView({
             <span className="font-mono">{lab.specs.length}</span> ensaios
           </>
         }
+        index={[
+          { id: 'l-carta', label: 'Carta' },
+          { id: 'l-qcs', label: 'Lab × QCS' },
+          { id: 'l-hist', label: 'Laudos' },
+        ]}
+        actions={
+          <span className="text-[12px] text-fg-3">
+            <span className="font-mono text-fg-2">{fila.length}</span>{' '}
+            {fila.length === 1 ? 'ensaio na fila' : 'ensaios na fila'}
+          </span>
+        }
       />
-      <div className="grid min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
-        <Matrix
+      <PageSection id="l-carta">
+        {/*
+          Três colunas, com as laterais mais estreitas no piso de 1.280 px.
+
+          O protótipo reserva 440 e 360 px para a lista e para a coluna do
+          sensor. Em 1.280 isso deixa 448 px para a carta — que é justamente o
+          painel que a fase pede "grande". Abaixo de `largo` as laterais cedem
+          80 e 60 px, e a carta passa a ter 588: as laterais são listas, e lista
+          encolhe melhor que gráfico.
+        */}
+        <div className="grid grid-cols-[360px_minmax(0,1fr)_300px] items-start gap-4 largo:grid-cols-[440px_minmax(0,1fr)_360px]">
+          <Jumbos
+            rows={rows}
+            specs={lab.specs}
+            results={lab.results}
+            holds={holds}
+            measured={quality ? TENSILE_TAG : null}
+            selected={destaque}
+            onSelect={setReel}
+          />
+          {spec ? (
+            <Chart
+              spec={spec}
+              specs={lab.specs}
+              results={lab.results}
+              highlight={destaque}
+              onSelect={setSelected}
+            />
+          ) : null}
+          <div className="flex flex-col gap-4">
+            {quality ? <SensorVirtual quality={quality} className="min-h-[300px]" /> : null}
+            <Queue items={fila} />
+          </div>
+        </div>
+      </PageSection>
+      <PageSection id="l-qcs">
+        <SectionTitle
+          title="Laboratório × QCS online"
+          hint="mesma bobina, diferença entre o laudo e a média do scanner"
+        />
+        <LabVsQcs rows={rows} results={lab.results} specs={lab.specs} ash={ash} />
+      </PageSection>
+      <PageSection id="l-hist">
+        <SectionTitle title="Histórico de laudos" hint="todas as propriedades, bobina por bobina" />
+        <Laudos
           rows={rows}
           specs={lab.specs}
           results={lab.results}
           holds={holds}
           measured={quality ? TENSILE_TAG : null}
-          selected={spec?.tag ?? ''}
-          onSelect={setSelected}
         />
-        <div className="flex min-h-0 flex-col gap-4">
-          {quality && selected === TENSILE_TAG ? (
-            <SensorVirtual quality={quality} className="min-h-[340px] shrink-0" />
-          ) : spec ? (
-            <Chart spec={spec} results={lab.results} className="min-h-[340px] shrink-0" />
-          ) : null}
-          <Queue reels={reels} specs={lab.specs} results={lab.results} holds={holds} now={now} />
-          <LabVsQcs
-            rows={rows}
-            results={lab.results}
-            specs={lab.specs}
-            ash={ash}
-            className="min-h-0 flex-1"
-          />
-        </div>
-      </div>
+      </PageSection>
     </>
-  );
-}
-
-/* ----------------------------------------------------------------- matriz */
-
-const CELL: Readonly<Record<CellState, string>> = {
-  dentro: 'bg-cell',
-  limite: 'bg-spec-edge border border-spec-edge-line',
-  fora: 'bg-spec-out',
-  atrasado: 'border border-dashed border-tick',
-  'não programado': 'border border-dashed border-line',
-};
-
-function Matrix({
-  rows,
-  specs,
-  results,
-  holds,
-  measured,
-  selected,
-  onSelect,
-}: {
-  readonly rows: readonly ReelView[];
-  readonly specs: readonly LabSpec[];
-  readonly results: readonly LabResult[];
-  readonly holds: readonly ReelHold[];
-  /** A TAG cujos resultados vêm da API, e não do dado fixo. */
-  readonly measured: string | null;
-  readonly selected: string;
-  readonly onSelect: (tag: string) => void;
-}) {
-  const holdOf = new Map(holds.map((h) => [h.reelNumber, h]));
-  const grid = { gridTemplateColumns: `112px repeat(${String(specs.length)}, minmax(0, 1fr))` };
-
-  return (
-    <Panel
-      help="laboratorio.matriz"
-      title={<span className="text-[16px]">Bobinas × ensaios</span>}
-      label="Bobinas × ensaios"
-      // as contagens subiram para o cabeçalho da tela; aqui fica o que fazer
-      context="clique numa coluna para a carta de controle"
-      aside={
-        measured ? (
-          /*
-            O chip do ensaio medido corta com reticencias.
-
-            Ele era `inline-flex` sem encolher, e em 1280 px passava da borda do
-            painel e subia por cima do "?". O chip tem `title`, entao cortar com
-            reticencias nao esconde informacao.
-          */
-          <span
-            title={`${measured} medido`}
-            className="min-w-0 truncate border border-band px-1.5 py-0.5 text-[11px] text-fg-2"
-          >
-            {measured} medido
-          </span>
-        ) : null
-      }
-      bodyClassName="flex min-h-0 flex-col"
-    >
-      <div role="table" aria-label="Ensaios por bobina" className="flex min-h-0 flex-1 flex-col">
-        <div role="row" className="grid gap-1 pb-2" style={grid}>
-          <span />
-          {specs.map((spec) => (
-            <button
-              key={spec.tag}
-              type="button"
-              role="columnheader"
-              aria-pressed={spec.tag === selected}
-              onClick={() => {
-                onSelect(spec.tag);
-              }}
-              title={`${spec.label} · ${spec.tag} · ${num(spec.lo, digits(spec.lo))}–${num(spec.hi, digits(spec.hi))}`}
-              /*
-                O nome do ensaio fica **de pé**.
-
-                São dezenove ensaios dividindo a largura do painel: em 1280 px
-                cada coluna tem ~31 px, e "Gramatura" deitado nisso vira "G…".
-                Dezenove colunas com uma letra cada não são um cabeçalho — são
-                dezenove perguntas. De pé, o nome inteiro cabe em 31 px de
-                largura usando a altura, que é o que sobra.
-
-                `vertical-rl` com `rotate-180` lê de baixo para cima, que é o
-                sentido em que a cabeça vira para ler uma coluna.
-              */
-              className={`flex min-w-0 flex-col items-center gap-1 border-b-2 px-1 pt-2 pb-1 ${
-                spec.tag === selected
-                  ? 'border-action bg-hover'
-                  : 'border-transparent hover:bg-hover'
-              }`}
-            >
-              <span className="h-20 rotate-180 truncate text-[12px] text-fg [writing-mode:vertical-rl]">
-                {spec.label}
-              </span>
-              {/*
-                Só o número da TAG, e sem respiro lateral.
-
-                "LAB-" é igual nas dezenove colunas e não distingue nada; o
-                número distingue, e em 9 px ele cabe inteiro numa coluna de
-                ~28 px. O `title` do botão traz a TAG completa.
-              */}
-              <span className="w-full text-center font-mono text-[9px] whitespace-nowrap text-fg-3">
-                {spec.tag.replace('LAB-', '')}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-1">
-          {rows.map((reel) => {
-            const hold = holdOf.get(reel.number);
-            const chip = hold
-              ? hold.status === 'retida'
-                ? 'bg-spec-out text-[#1a0a14]'
-                : 'border border-spec-out text-fg'
-              : reel.disposition === 'aprovada'
-                ? 'border border-band text-fg-2'
-                : 'border border-spec-out text-fg';
-            return (
-              <div key={reel.number} role="row" className="grid min-h-12 flex-1 gap-1" style={grid}>
-                <div role="rowheader" className="flex items-center gap-2">
-                  <div>
-                    <div className="font-mono text-[13px]">{reel.number}</div>
-                    <div className="font-mono text-[10px] text-fg-3">{hhmm(reel.endedAt)}</div>
-                  </div>
-                  <span className={`px-1 text-[10px] ${chip}`}>
-                    {hold ? hold.status : (reel.disposition ?? '—')}
-                  </span>
-                </div>
-                {specs.map((spec) => {
-                  const cell = cellOf(spec, reel, results);
-                  const value = cell.result?.value ?? null;
-                  const at = value === null ? 0 : fraction(value, spec.lo, spec.hi);
-                  return (
-                    <div
-                      key={spec.tag}
-                      role="cell"
-                      title={
-                        value === null
-                          ? `${spec.label} · bobina ${String(reel.number)}: ${cell.state}`
-                          : `${spec.label} · bobina ${String(reel.number)}: ${num(value, digits(spec.hi - spec.lo < 5 ? 0.1 : 1))} ${spec.unit} (${cell.state})`
-                      }
-                      className={`relative ${CELL[cell.state]} ${spec.tag === selected ? 'outline outline-1 -outline-offset-1 outline-action' : ''}`}
-                    >
-                      {value !== null ? (
-                        <>
-                          <span
-                            className={`absolute inset-x-[12%] top-1/2 h-px ${cell.state === 'fora' ? 'bg-[#1a0a14]/40' : 'bg-line-strong'}`}
-                          />
-                          <span
-                            className={`absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${
-                              cell.state === 'fora'
-                                ? 'bg-[#1a0a14]'
-                                : cell.state === 'limite'
-                                  ? 'bg-spec-out'
-                                  : 'bg-fg-2'
-                            }`}
-                            style={{ left: `${(12 + at * 76).toFixed(1)}%` }}
-                          />
-                        </>
-                      ) : cell.state === 'atrasado' ? (
-                        <span
-                          title="O ensaio passou do prazo"
-                          className="absolute inset-0 flex items-center justify-center overflow-hidden px-0.5 font-mono text-[10px] text-fg-3"
-                        >
-                          {/* a palavra inteira não cabe numa célula de 31 px */}
-                          <span className="max-largo:hidden">atraso</span>
-                          <span className="largo:hidden">!</span>
-                        </span>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-        {/*
-          A faixa de especificação saiu do cabeçalho e veio para cá.
-
-          Ela não cabia numa coluna de 31 px, e é a informação menos procurada
-          das três: quem olha a matriz procura a cor da célula, e a faixa só
-          interessa quando uma delas chama atenção. O cabeçalho de cada coluna
-          guarda as três no `title`, e a carta de controle que o clique abre
-          mostra a faixa desenhada.
-        */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-line pt-2.5 text-[11px] text-fg-2">
-          {(['dentro', 'limite', 'fora', 'atrasado', 'não programado'] as const).map((state) => (
-            <span key={state} className="flex items-center gap-1.5">
-              <span className={`h-3 w-4 ${CELL[state]}`} />
-              {state === 'limite' ? 'no limite (10 % da faixa)' : state}
-            </span>
-          ))}
-          <span className="text-fg-3">
-            ponto = posição na especificação (LIE à esquerda, LSE à direita)
-          </span>
-        </div>
-      </div>
-    </Panel>
   );
 }
 
@@ -398,16 +246,24 @@ function Matrix({
 
 function Chart({
   spec,
+  specs,
   results,
-  className,
+  highlight,
+  onSelect,
 }: {
   readonly spec: LabSpec;
+  readonly specs: readonly LabSpec[];
   readonly results: readonly LabResult[];
-  readonly className: string;
+  readonly highlight: number | null;
+  readonly onSelect: (tag: string) => void;
 }) {
-  const [ref, width] = useWidth<HTMLDivElement>(560);
+  const [ref, width] = useWidth<HTMLDivElement>(620);
   const chart = controlChart(spec, results);
   const d = (v: number) => num(v, Math.max(1, digits(spec.lo)));
+  const principais = PRINCIPAIS.map((tag) => specs.find((item) => item.tag === tag)).filter(
+    (item): item is LabSpec => item !== undefined,
+  );
+  const outras = specs.filter((item) => !PRINCIPAIS.includes(item.tag));
 
   return (
     <Panel
@@ -421,19 +277,55 @@ function Chart({
           </span>
         </span>
       }
-      className={className}
-      bodyClassName="flex min-h-0 flex-col"
+      aside={<span className="truncate">LIC/LSC = ±3σ da base</span>}
+      bodyClassName="flex min-h-0 flex-col gap-3"
     >
+      {/*
+        Os chips trocam a propriedade da carta.
+
+        São as seis principais, que são as mesmas da lista ao lado — o olho vai
+        de um marcador para o chip de mesmo nome. As outras treze ficam no
+        seletor, pelo mesmo motivo que elas não têm marcador: uma faixa de
+        dezenove chips ocuparia três linhas do painel que é o gráfico.
+      */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {principais.map((item) => (
+          <Chip
+            key={item.tag}
+            label={item.label}
+            selected={item.tag === spec.tag}
+            title={`${item.label} · ${item.tag} · espec. ${num(item.lo, digits(item.lo))}–${num(item.hi, digits(item.hi))} ${item.unit}`}
+            onClick={() => {
+              onSelect(item.tag);
+            }}
+          />
+        ))}
+        <select
+          aria-label="Outros ensaios"
+          value={PRINCIPAIS.includes(spec.tag) ? '' : spec.tag}
+          onChange={(event) => {
+            if (event.target.value) onSelect(event.target.value);
+          }}
+          className="h-6.5 border border-dashed border-action bg-cell px-1 text-[12px] text-action"
+        >
+          <option value="">mais {outras.length} ensaios…</option>
+          {outras.map((item) => (
+            <option key={item.tag} value={item.tag}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </div>
       {!chart ? (
         <p className="text-[12px] text-fg-3">
           Poucos resultados para uma carta: o ensaio sai a cada {spec.everyReels} bobinas.
         </p>
       ) : (
         <>
-          <div ref={ref} className="relative min-h-0 flex-1">
-            <ChartSvg spec={spec} chart={chart} width={width} />
+          <div ref={ref} className="min-w-0">
+            <ChartSvg spec={spec} chart={chart} width={width} highlight={highlight} />
           </div>
-          <div className="mt-2 flex gap-6 text-[12px] text-fg-2">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px] text-fg-2">
             <span>
               média <span className="font-mono text-fg">{d(chart.mean)}</span>
             </span>
@@ -458,22 +350,26 @@ function Chart({
   );
 }
 
+/** A carta "grande" do layout novo: 400 px de altura, como no protótipo. */
+const CHART_H = 400;
+
 function ChartSvg({
   spec,
   chart,
   width,
+  highlight,
 }: {
   readonly spec: LabSpec;
   readonly chart: NonNullable<ReturnType<typeof controlChart>>;
   readonly width: number;
+  readonly highlight: number | null;
 }) {
-  const H = 236;
   const L = 64;
   const values = chart.points.map((p) => p.value);
   const lo = Math.min(spec.lo, chart.lcl, ...values);
   const hi = Math.max(spec.hi, chart.ucl, ...values);
   const pad = (hi - lo) * 0.08;
-  const y = linear([lo - pad, hi + pad], [H - 24, 8]);
+  const y = linear([lo - pad, hi + pad], [CHART_H - 24, 8]);
   const first = chart.points[0]?.reel ?? 0;
   const last = chart.points.at(-1)?.reel ?? 1;
   const x = linear([first, last], [L, width - 8]);
@@ -483,13 +379,28 @@ function ChartSvg({
     { v: spec.lo, label: `LIE ${d(spec.lo)}`, color: 'var(--color-spec-out)', dash: undefined },
     { v: chart.ucl, label: `LSC ${num(chart.ucl, 2)}`, color: 'var(--color-fg-3)', dash: '4 3' },
     { v: chart.lcl, label: `LIC ${num(chart.lcl, 2)}`, color: 'var(--color-fg-3)', dash: '4 3' },
+    ...(spec.target === null
+      ? []
+      : [
+          {
+            v: spec.target,
+            label: `alvo ${d(spec.target)}`,
+            color: 'var(--color-band)',
+            dash: undefined,
+          },
+        ]),
   ];
   const path = chart.points
     .map((p, i) => `${i ? 'L' : 'M'}${x(p.reel).toFixed(1)} ${y(p.value).toFixed(1)}`)
-    .join(' ');
+    .join('');
 
   return (
-    <svg role="img" aria-label={`Carta de controle de ${spec.label}`} width={width} height={H}>
+    <svg
+      role="img"
+      aria-label={`Carta de controle de ${spec.label}`}
+      width={width}
+      height={CHART_H}
+    >
       <rect
         x={L}
         width={width - L - 8}
@@ -523,7 +434,7 @@ function ChartSvg({
           x1={x(chart.base[1] + 0.5)}
           x2={x(chart.base[1] + 0.5)}
           y1={8}
-          y2={H - 24}
+          y2={CHART_H - 24}
           stroke="var(--color-line-strong)"
           strokeDasharray="2 3"
         />
@@ -531,45 +442,46 @@ function ChartSvg({
       <path d={path} fill="none" stroke="var(--color-fg-3)" />
       {chart.points.map((p) => {
         const state = stateOf(spec, p.value);
+        const escolhida = p.reel === highlight;
         return (
           <circle
             key={p.reel}
             cx={x(p.reel)}
             cy={y(p.value)}
-            r={state === 'dentro' ? 3 : 4}
+            r={escolhida ? 6 : state === 'dentro' ? 3 : 4}
             fill={
-              state === 'fora'
-                ? 'var(--color-spec-out)'
-                : state === 'limite'
-                  ? 'var(--color-spec-edge-line)'
-                  : 'var(--color-panel)'
+              escolhida
+                ? 'var(--color-action)'
+                : state === 'fora'
+                  ? 'var(--color-spec-out)'
+                  : state === 'limite'
+                    ? 'var(--color-spec-edge-line)'
+                    : 'var(--color-panel)'
             }
-            stroke={state === 'dentro' ? 'var(--color-fg)' : 'none'}
+            stroke={state === 'dentro' && !escolhida ? 'var(--color-fg)' : 'none'}
             strokeWidth={1.3}
           >
-            <title>{`bobina ${String(p.reel)}: ${d(p.value)}`}</title>
+            <title>{`bobina ${String(p.reel)}: ${d(p.value)} ${spec.unit}${
+              state === 'dentro' ? '' : ` (${state})`
+            }`}</title>
           </circle>
         );
       })}
-      <text
-        x={L}
-        y={H - 6}
-        fill="var(--color-fg-3)"
-        fontSize={10}
-        fontFamily="JetBrains Mono, monospace"
-      >
-        {first}
-      </text>
-      <text
-        x={width - 8}
-        y={H - 6}
-        textAnchor="end"
-        fill="var(--color-fg-3)"
-        fontSize={10}
-        fontFamily="JetBrains Mono, monospace"
-      >
-        {last}
-      </text>
+      {chart.points.map((p, i) =>
+        i % 2 === 0 ? (
+          <text
+            key={`x${String(p.reel)}`}
+            x={x(p.reel)}
+            y={CHART_H - 6}
+            textAnchor="middle"
+            fill="var(--color-fg-3)"
+            fontSize={10}
+            fontFamily="JetBrains Mono, monospace"
+          >
+            {p.reel}
+          </text>
+        ) : null,
+      )}
     </svg>
   );
 }
@@ -581,30 +493,26 @@ const DUE_MS = 35 * 60_000;
 /** Prazo do reteste de uma bobina retida. Suposição do cenário. */
 const RETEST_MS = 2 * 3_600_000;
 
-function Queue({
-  reels,
-  specs,
-  results,
-  holds,
-  now,
-}: {
-  readonly reels: readonly ReelView[];
-  readonly specs: readonly LabSpec[];
-  readonly results: readonly LabResult[];
-  readonly holds: readonly ReelHold[];
-  readonly now: number;
-}) {
+interface QueueItem {
+  readonly key: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly progress: number;
+  readonly right: string;
+  readonly late: boolean;
+}
+
+function queueItems(
+  reels: readonly ReelView[],
+  specs: readonly LabSpec[],
+  results: readonly LabResult[],
+  holds: readonly ReelHold[],
+  now: number,
+): QueueItem[] {
   const last = reels.find((r) => r.endedAt !== null);
   const open = reels.find((r) => r.endedAt === null);
   const typical = typicalReelMs(reels);
-  const items: {
-    key: string;
-    title: string;
-    detail: string;
-    progress: number;
-    right: string;
-    late: boolean;
-  }[] = [];
+  const items: QueueItem[] = [];
 
   if (last?.endedAt) {
     const due = Date.parse(last.endedAt) + DUE_MS;
@@ -648,25 +556,30 @@ function Queue({
     });
   }
 
+  return items;
+}
+
+function Queue({ items }: { readonly items: readonly QueueItem[] }) {
   return (
     <Panel
       help="laboratorio.fila"
       title="Ensaios em atraso e na fila"
       aside="tempo decorrido × prazo"
-      className="shrink-0"
     >
       <ul>
-        {items.slice(0, 3).map((item) => (
-          <li
-            key={item.key}
-            className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)_88px] items-center gap-4 border-t border-line py-2"
-          >
-            <div className="min-w-0">
-              <div className="truncate text-[13px]">{item.title}</div>
-              <div className="truncate font-mono text-[10px] text-fg-3">{item.detail}</div>
+        {items.slice(0, 4).map((item) => (
+          <li key={item.key} className="border-t border-line py-2">
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-[13px]">{item.title}</span>
+              <span
+                className={`shrink-0 text-right text-[12px] ${item.late ? 'font-mono font-semibold text-fg' : 'text-fg-2'}`}
+              >
+                {item.right}
+              </span>
             </div>
+            <div className="truncate font-mono text-[10px] text-fg-3">{item.detail}</div>
             <div
-              className={`relative h-2.5 ${item.progress === 0 ? 'border border-dashed border-line-strong' : 'bg-line'}`}
+              className={`relative mt-1 h-2 ${item.progress === 0 ? 'border border-dashed border-line-strong' : 'bg-line'}`}
             >
               {item.progress > 0 ? (
                 <div
@@ -675,11 +588,6 @@ function Queue({
                 />
               ) : null}
             </div>
-            <span
-              className={`text-right text-[12px] ${item.late ? 'font-mono font-semibold text-fg' : 'text-fg-2'}`}
-            >
-              {item.right}
-            </span>
           </li>
         ))}
         {items.length === 0 ? (
@@ -699,13 +607,11 @@ function LabVsQcs({
   results,
   specs,
   ash,
-  className,
 }: {
   readonly rows: readonly ReelView[];
   readonly results: readonly LabResult[];
   readonly specs: readonly LabSpec[];
   readonly ash: readonly Point[];
-  readonly className: string;
 }) {
   const qcsOf = (key: 'LAB-1201' | 'LAB-1202' | 'LAB-1208', reel: ReelView): number | null => {
     if (key === 'LAB-1201') return reel.basisWeightGsm;
@@ -729,124 +635,82 @@ function LabVsQcs({
       .filter((p) => p.lab !== null);
     return { tag, spec, pairs };
   });
-  const latest = lines[0]?.pairs[0]?.reel ?? null;
 
   return (
-    <Panel
-      help="laboratorio.lab-qcs"
-      title="Laboratório × QCS online"
-      aside={
-        <span className="flex min-w-0 items-center gap-2">
-          {latest !== null ? (
-            <span className="min-w-0 truncate">
-              bobina <span className="font-mono">{latest}</span> · Δ das últimas {rows.length}
-            </span>
-          ) : null}
-        </span>
-      }
-      className={className}
-      bodyClassName="flex min-h-0 flex-col"
-    >
-      <div className="grid grid-cols-[minmax(0,110px)_minmax(0,1fr)_64px_minmax(0,150px)] gap-x-4 pb-1 text-[10px] text-fg-3">
-        <span />
-        <span className="flex gap-3">
-          <span className="flex items-center gap-1">
-            <span className="size-2 rounded-full bg-fg" />
-            lab
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="size-2 rounded-full border border-fg-2" />
-            QCS
-          </span>
-        </span>
-        <span className="text-right">Δ lab − QCS</span>
-        <span className="truncate" title="banda = ¼ da faixa de especificação">
-          histórico do Δ
-        </span>
-      </div>
+    <div className="grid grid-cols-3 gap-4">
       {lines.map(({ tag, spec, pairs }) => {
         const now = pairs[0];
         if (!spec || !now) {
           return (
-            <div key={tag} className="border-t border-line py-3 text-[12px] text-fg-3">
-              {spec?.label ?? tag}: sem resultado nas últimas bobinas.
-            </div>
+            <Panel key={tag} help="laboratorio.lab-qcs" title={spec?.label ?? tag}>
+              <p className="text-[12px] text-fg-3">Sem resultado nas últimas bobinas.</p>
+            </Panel>
           );
         }
         const tol = (spec.hi - spec.lo) / 4;
-        const scaleLo = spec.lo - (spec.hi - spec.lo) * 0.2;
-        const scaleHi = spec.hi + (spec.hi - spec.lo) * 0.2;
-        const pos = (v: number) => `${(fraction(v, scaleLo, scaleHi) * 100).toFixed(1)}%`;
-        const deltaOut = now.delta !== null && Math.abs(now.delta) > tol;
         return (
-          <div
+          <Panel
             key={tag}
-            className="grid min-h-11 flex-1 grid-cols-[minmax(0,110px)_minmax(0,1fr)_64px_minmax(0,150px)] items-center gap-x-4 border-t border-line"
+            help="laboratorio.lab-qcs"
+            title={spec.label}
+            label={`${spec.label}: laboratório × QCS`}
+            context={
+              <span className="font-mono text-[11px]">
+                {spec.unit} · tolerância ±{num(tol, Math.max(1, digits(spec.lo)))}
+              </span>
+            }
           >
-            <div>
-              <div className="text-[13px]">{spec.label}</div>
-              <div className="font-mono text-[10px] text-fg-3">
-                {spec.unit} · {num(spec.lo, digits(spec.lo))}–{num(spec.hi, digits(spec.hi))}
-              </div>
-            </div>
-            <div className="relative h-6">
-              <div className="absolute inset-x-0 top-3 h-px bg-line-strong" />
+            <div role="table" aria-label={`${spec.label}: laboratório × QCS`} className="min-w-0">
               <div
-                className="absolute top-2.5 h-1 bg-band"
-                style={{ left: pos(spec.lo), width: `calc(${pos(spec.hi)} - ${pos(spec.lo)})` }}
-              />
-              {now.qcs !== null ? (
-                <span
-                  className="absolute top-1.5 size-2.5 -translate-x-1/2 rounded-full border border-fg-2 bg-panel"
-                  style={{ left: pos(now.qcs) }}
-                />
-              ) : null}
-              {now.lab !== null ? (
-                <span
-                  className="absolute top-1.5 size-2.5 -translate-x-1/2 rounded-full bg-fg"
-                  style={{ left: pos(now.lab) }}
-                />
-              ) : null}
+                role="row"
+                className="grid grid-cols-[minmax(0,1fr)_72px_72px_72px] gap-x-2 border-b border-line pb-1.5 text-[10px] text-fg-3"
+              >
+                <span role="columnheader">bobina</span>
+                <span role="columnheader" className="text-right">
+                  lab
+                </span>
+                <span role="columnheader" className="text-right">
+                  QCS
+                </span>
+                <span role="columnheader" className="text-right">
+                  Δ
+                </span>
+              </div>
+              {pairs.slice(0, 6).map((pair) => {
+                const fora = pair.delta !== null && Math.abs(pair.delta) > tol;
+                return (
+                  <div
+                    key={pair.reel}
+                    role="row"
+                    className="grid grid-cols-[minmax(0,1fr)_72px_72px_72px] items-center gap-x-2 border-b border-line py-1.5"
+                  >
+                    <span role="cell" className="font-mono text-[12px]">
+                      {pair.reel}
+                    </span>
+                    <span role="cell" className="text-right font-mono text-[13px]">
+                      {num(pair.lab, Math.max(1, digits(spec.lo)))}
+                    </span>
+                    <span role="cell" className="text-right font-mono text-[13px] text-fg-2">
+                      {num(pair.qcs, Math.max(1, digits(spec.lo)))}
+                    </span>
+                    <span
+                      role="cell"
+                      className={`text-right font-mono text-[13px] ${fora ? 'text-alarm-2' : 'text-fg-3'}`}
+                    >
+                      {pair.delta === null
+                        ? '—'
+                        : `${pair.delta >= 0 ? '+' : '−'}${num(Math.abs(pair.delta), Math.max(1, digits(spec.lo)))}`}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-            <span className={`text-right font-mono text-[14px] ${deltaOut ? 'text-spec-out' : ''}`}>
-              {now.delta === null
-                ? '—'
-                : `${now.delta >= 0 ? '+' : '−'}${num(Math.abs(now.delta), 1)}`}
-            </span>
-            <DeltaBars pairs={[...pairs].reverse()} tol={tol} />
-          </div>
+            <p className="mt-2 text-[11px] text-fg-3">
+              Δ acima da tolerância fica âmbar: é hora de conferir a calibração do scanner.
+            </p>
+          </Panel>
         );
       })}
-    </Panel>
-  );
-}
-
-function DeltaBars({
-  pairs,
-  tol,
-}: {
-  readonly pairs: readonly { readonly reel: number; readonly delta: number | null }[];
-  readonly tol: number;
-}) {
-  const max = Math.max(tol * 2, ...pairs.map((p) => Math.abs(p.delta ?? 0)));
-  const y = linear([-max, max], [26, 2]);
-  const w = 150 / Math.max(1, pairs.length);
-  return (
-    <svg role="img" aria-label="Histórico do Δ" width={150} height={28} className="bg-[#161b22]">
-      <rect x={0} width={150} y={y(tol)} height={y(-tol) - y(tol)} fill="var(--color-track)" />
-      <line x1={0} x2={150} y1={y(0)} y2={y(0)} stroke="var(--color-line-strong)" />
-      {pairs.map((p, i) =>
-        p.delta === null ? null : (
-          <rect
-            key={p.reel}
-            x={i * w + 1}
-            width={Math.max(1, w - 2)}
-            y={Math.min(y(0), y(p.delta))}
-            height={Math.max(1, Math.abs(y(p.delta) - y(0)))}
-            fill={Math.abs(p.delta) > tol ? 'var(--color-spec-out)' : 'var(--color-fg-3)'}
-          />
-        ),
-      )}
-    </svg>
+    </div>
   );
 }

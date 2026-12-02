@@ -12,6 +12,7 @@ import { useWidth } from '../../ui/useWidth';
 import {
   eventCounts,
   lanes,
+  valueAt,
   type Point,
   type Production,
   type TimelineEvent,
@@ -71,6 +72,8 @@ export function Timeline(props: TimelineProps) {
   const { window, now, events } = props;
   const [ref, width] = useWidth<HTMLDivElement>(1660);
   const [selected, setSelected] = useState<string | null>(null);
+  /** O instante debaixo do cursor, para a leitura. `null` sem cursor. */
+  const [at, setAt] = useState<number | null>(null);
 
   const x = linear([window.from, window.to], [0, width]);
   const nowX = Math.min(width, x(now));
@@ -83,31 +86,74 @@ export function Timeline(props: TimelineProps) {
       help="turno.linha-do-tempo"
       title="Linha do tempo do turno"
       label="Linha do tempo do turno"
-      context={
-        <ul
-          className="flex items-center gap-3.5 text-[12px] text-fg-2"
-          aria-label="Eventos na janela"
-        >
-          {(Object.keys(counts) as EventKind[]).map((kind) => (
-            <li key={kind} className="flex items-center gap-1.5">
-              <EventGlyph kind={kind} />
-              {EVENT_LABEL[kind]} <span className="font-mono text-fg">{counts[kind]}</span>
-            </li>
-          ))}
-        </ul>
-      }
       aside={
-        props.mode === 'turno' ? (
-          <span className="text-[12px] text-fg-3">
-            restam <span className="font-mono text-fg">{remainingText(remaining)}</span>
-          </span>
-        ) : null
+        <span className="truncate">
+          passe o mouse para ver o instante
+          {props.mode === 'turno' ? (
+            <>
+              {' · restam '}
+              <span className="font-mono text-fg">{remainingText(remaining)}</span>
+            </>
+          ) : null}
+        </span>
       }
     >
+      {/*
+        A legenda mora no corpo do painel, e não no cabeçalho.
+
+        Ela já esteve no `aside` e no `context`. Nos dois a conta não fecha: são
+        seis tipos de evento com a contagem de cada um, e numa linha que já tem
+        o título e a dica do cursor eles pedem mais largura do que o painel tem
+        no piso de 1.280 px. No `context`, que corta com reticências, a
+        conferência das capturas mediu o estrago — "Setpoint" cortado 32 px no
+        meio da palavra, "Bobina" e "Ronda" fora da tela —, e sem reticência
+        nenhuma à vista: `text-overflow` não corta com "…" um filho de flex, só
+        o texto do próprio elemento. Era o "Pré-." da revisão de 1142 px outra
+        vez, e nenhum teste o pegou.
+
+        No corpo ela tem a largura inteira e `flex-wrap`: quando não cabe numa
+        linha, desce para a segunda. Nenhum tipo some, e o painel não cresce em
+        1.920, onde os seis cabem de sobra.
+      */}
+      <ul
+        className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pb-3 text-[11px] text-fg-2"
+        aria-label="Eventos na janela"
+      >
+        {(Object.keys(counts) as EventKind[]).map((kind) => (
+          <li key={kind} className="flex shrink-0 items-center gap-1.5">
+            <EventGlyph kind={kind} />
+            {EVENT_LABEL[kind]} <span className="font-mono text-fg">{counts[kind]}</span>
+          </li>
+        ))}
+      </ul>
+
       <div className="flex min-w-0 pb-5">
         <Labels speed={props.speedScale} prod={props.prod} />
 
-        <div ref={ref} className="relative min-w-0 flex-1" style={{ height: AXIS_TOP + 22 }}>
+        <div
+          ref={ref}
+          className="relative min-w-0 flex-1"
+          style={{ height: AXIS_TOP + 22 }}
+          /*
+            A leitura mora no container medido, e não em cada gráfico.
+
+            Velocidade, produção e bobinas são três desenhos sobrepostos no
+            mesmo eixo de tempo; pendurar o cursor em um deles daria leitura
+            numa faixa e não nas outras. Aqui o instante é um só, e as três
+            linhas da caixa saem dele.
+          */
+          onMouseMove={(event) => {
+            const caixa = event.currentTarget.getBoundingClientRect();
+            if (caixa.width <= 0) return;
+            const px = event.clientX - caixa.left;
+            const t = window.from + (px / caixa.width) * (window.to - window.from);
+            // depois de "agora" não há leitura: a área clara ali é o que falta acontecer
+            setAt(t > now ? null : t);
+          }}
+          onMouseLeave={() => {
+            setAt(null);
+          }}
+        >
           <SpeedPlot width={width} x={x} series={props.speed} scale={props.speedScale} />
           <ProductionPlot width={width} x={x} window={window} now={now} prod={props.prod} />
 
@@ -165,6 +211,10 @@ export function Timeline(props: TimelineProps) {
             {hhmm(new Date(now).toISOString())}
           </div>
 
+          {at !== null ? (
+            <Leitura at={at} left={x(at)} width={width} speed={props.speed} prod={props.prod} />
+          ) : null}
+
           <Markers
             x={x}
             events={events}
@@ -189,6 +239,67 @@ export function Timeline(props: TimelineProps) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+/**
+ * A leitura do instante debaixo do cursor: hora, produção e velocidade.
+ *
+ * É o `svg.onmousemove` do protótipo, com uma diferença: a caixa não é fixa no
+ * meio do gráfico, ela segue o traço e troca de lado perto da borda direita.
+ * Uma caixa de 150 px ancorada em 100 % sai pela borda do painel, que é
+ * justamente o lado em que fica o "agora" — e portanto o instante que alguém
+ * mais aponta.
+ *
+ * `pointer-events-none` nos dois: a caixa passa por baixo do cursor sem o
+ * roubar do container que a abriu, senão ela piscaria sem parar.
+ */
+function Leitura({
+  at,
+  left,
+  width,
+  speed,
+  prod,
+}: {
+  readonly at: number;
+  readonly left: number;
+  readonly width: number;
+  readonly speed: readonly Point[];
+  readonly prod: Production;
+}) {
+  const velocidade = valueAt(speed, at);
+  const acumulada = valueAt(prod.accumulated, at);
+  const direita = left > width - 170;
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 w-px bg-action"
+        style={{ left, height: PLOT_H }}
+      />
+      <div
+        role="status"
+        className="pointer-events-none absolute z-10 border border-line-strong bg-chrome px-2.5 py-1.5 text-[11px] whitespace-nowrap shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+        style={{
+          left: direita ? undefined : left + 8,
+          right: direita ? width - left + 8 : undefined,
+          top: PROD_TOP + 8,
+        }}
+      >
+        <div className="font-mono text-[12px] font-semibold text-fg">
+          {hhmm(new Date(at).toISOString())}
+        </div>
+        <div className="text-fg-2">
+          produção <span className="font-mono text-fg">{int(acumulada ?? 0)}</span> t
+        </div>
+        <div className="text-fg-2">
+          velocidade{' '}
+          <span className="font-mono text-fg">{velocidade === null ? '—' : int(velocidade)}</span>{' '}
+          m/min
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -449,8 +560,13 @@ function ProductionPlot({
           <span className="font-mono text-[11px] text-fg-2">{int(prod.paceT)} t</span>
         </div>
       ) : null}
+      {/*
+        `bg-panel`: a linha de grade do topo da faixa passa na altura desta
+        legenda e riscava o texto de ponta a ponta. O fundo do painel recorta a
+        linha atrás das palavras, que é o que se faz com rótulo sobre grade.
+      */}
       <div
-        className="absolute right-0 flex items-baseline gap-1 whitespace-nowrap text-[11px] text-fg-3"
+        className="absolute right-0 flex items-baseline gap-1 bg-panel pl-1.5 whitespace-nowrap text-[11px] text-fg-3"
         style={{ top: PROD_TOP - 12 }}
       >
         {future ? (
@@ -591,6 +707,7 @@ const HAIR: Readonly<Record<EventKind, string>> = {
   alarme: 'color-mix(in srgb, var(--color-alarm-2) 35%, transparent)',
   setpoint: 'var(--color-line-strong)',
   bobina: 'color-mix(in srgb, var(--color-spec-out) 35%, transparent)',
+  ronda: 'var(--color-line)',
 };
 
 function Markers({
@@ -677,6 +794,7 @@ const KIND_COLOR: Readonly<Record<EventKind, string>> = {
   alarme: 'bg-alarm-2',
   setpoint: 'bg-fg-2',
   bobina: 'bg-spec-out',
+  ronda: 'bg-fg-3',
 };
 
 function EventCard({

@@ -1,286 +1,27 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { Alarm, MaintenanceNote, NoteSuggestion, Round } from '@mp1/shared';
 
 import type { ReelHold } from '../../api/fixtures';
-import { fraction } from '../../ui/chart/scale';
-import { hhmm, int, num, signedInt, tagValue } from '../../ui/format';
-import { Panel, PriorityBadge } from '../../ui/Panel';
-import { designPriority, PRIORITY_COLOR, type DesignPriority } from '../../ui/priority';
-import { RangeBar } from '../../ui/RangeBar';
+import { hhmm, tagValue } from '../../ui/format';
+import { designPriority, type DesignPriority } from '../../ui/priority';
 import { isStanding } from '../../ui/sections';
 import { tagScale } from '../../ui/tagScale';
-import {
-  alarmText,
-  EFFICIENCY_BAND,
-  SCRAP_TARGET_PCT,
-  timeEfficiencyPct,
-  type Production,
-  type Scrap,
-} from './derive';
 
-const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
+/**
+ * O que alimenta o painel "Precisa de atenção" do Turno.
+ *
+ * Aqui mora a montagem das duas listas — os alarmes em pé, um por TAG, e as
+ * pendências da passagem de turno — e quem as desenha é `turno/Atencao.tsx`.
+ * A separação é a de sempre: isto se testa sem montar nada.
+ *
+ * Na fase 3 saíram deste arquivo o placar do turno (virou a faixa de
+ * indicadores, `turno/Indicadores.tsx`) e os dois painéis separados de alarmes e
+ * de passagem (viraram um, `turno/Atencao.tsx`).
+ */
 
-/* ------------------------------------------------------------------ placar */
+/* ---------------------------------------------------------- alarmes em pé */
 
-export function Scoreboard({
-  prod,
-  breaks,
-  breakMinutes,
-  scrap,
-  elapsedMin,
-}: {
-  readonly prod: Production;
-  readonly breaks: number;
-  readonly breakMinutes: number;
-  readonly scrap: Scrap;
-  readonly elapsedMin: number;
-}) {
-  const goal = Math.max(prod.goalT, 1);
-  const delta = prod.nowT - prod.paceT;
-  const effLo = 85;
-  const scrapMax = 8;
-  /**
-   * A eficiência de tempo é conta daqui, não número da API.
-   *
-   * O `efficiencyPct` do turno é produção sobre nominal, presa em 100 — outra
-   * grandeza, com outro nome. Ver `timeEfficiencyPct`.
-   */
-  const efficiencyPct = timeEfficiencyPct(elapsedMin, breakMinutes);
-  const gapMin = prod.gapMs / 60_000;
-
-  return (
-    <Panel
-      help="turno.placar"
-      title="Placar do turno"
-      /*
-        O "até 09:56 · 237 de 480 min" subiu para o cabeçalho da tela.
-
-        São números do turno, não do placar, e o cabeçalho é onde eles valem
-        para a página inteira. Aqui fica só a ressalva do arquivo, que é
-        específica deste painel: ela explica por que a produção acumulada pode
-        começar depois do início do turno.
-      */
-      aside={
-        gapMin >= 1 ? (
-          <span
-            className="truncate text-fg-3"
-            title={
-              'A simulação retoma no máximo 4 h, então o início do turno pode não ter ' +
-              'arquivo. A produção acumulada conta do primeiro instante arquivado, e o ' +
-              'ritmo da meta cobra o mesmo tempo.'
-            }
-          >
-            sem arquivo nos primeiros <span className="font-mono">{int(gapMin)}</span> min
-          </span>
-        ) : null
-      }
-      bodyClassName="flex flex-col gap-7 pt-2"
-    >
-      <Score
-        title={`Meta do turno: ${int(prod.goalT)} t (alvo de XI-0001 × 8 h). Ritmo da meta agora: ${int(prod.paceT)} t. Acumulado = integral de XI-0001 desde ${gapMin >= 1 ? 'o primeiro instante arquivado' : 'o início do turno'}.${gapMin >= 1 ? ` Os primeiros ${int(gapMin)} min do turno não têm arquivo, e o ritmo cobra só o tempo medido.` : ''}`}
-        label="Produção"
-        value={int(prod.nowT)}
-        unit="t"
-        note={
-          <>
-            <span className="font-mono text-[12px] text-fg-2">{signedInt(delta)} t</span> vs. ritmo
-          </>
-        }
-        bar={
-          <>
-            <div className="absolute inset-x-0 top-1.5 h-2 bg-line" />
-            <div
-              className="absolute top-1.5 left-0 h-2 bg-[#8b94a3]"
-              style={{ width: pct(fraction(prod.nowT, 0, goal)) }}
-            />
-            {prod.projectedT > prod.nowT ? (
-              <div
-                className="absolute top-1.5 h-2 border border-l-0 border-dashed border-tick"
-                style={{
-                  left: pct(fraction(prod.nowT, 0, goal)),
-                  width: pct(fraction(prod.projectedT, 0, goal) - fraction(prod.nowT, 0, goal)),
-                }}
-              />
-            ) : null}
-            <div
-              className="absolute top-0 h-5 w-0.5 bg-fg"
-              style={{ left: pct(fraction(prod.paceT, 0, goal)) }}
-            />
-            <div className="absolute top-0 right-0 h-5 w-0.5 bg-tick" />
-          </>
-        }
-        ticks={[
-          { at: 0, text: '0' },
-          {
-            at: fraction(prod.paceT, 0, goal),
-            text: (
-              <>
-                ritmo <span className="font-mono">{int(prod.paceT)}</span>
-              </>
-            ),
-          },
-          {
-            at: 1,
-            text: (
-              <>
-                meta <span className="font-mono">{int(prod.goalT)}</span>
-              </>
-            ),
-          },
-        ]}
-      />
-
-      <Score
-        title={`Eficiência de tempo = (tempo decorrido − tempo de folha quebrada) / tempo decorrido. Decorrido ${int(elapsedMin)} min, quebrado ${int(breakMinutes)} min. Faixa de referência ${String(EFFICIENCY_BAND[0])}–${String(EFFICIENCY_BAND[1])} % (meta do desenho).`}
-        label="Eficiência de tempo"
-        value={num(efficiencyPct, 1)}
-        unit="%"
-        note={
-          <>
-            {breaks === 1 ? '1 quebra' : `${String(breaks)} quebras`} ·{' '}
-            <span className="font-mono">{int(breakMinutes)}</span> min
-          </>
-        }
-        bar={
-          <>
-            <div className="absolute inset-x-0 top-1.5 h-2 bg-line" />
-            <div
-              className="absolute top-1.5 h-2 bg-band"
-              style={{
-                left: pct(fraction(EFFICIENCY_BAND[0], effLo, 100)),
-                width: pct(
-                  fraction(EFFICIENCY_BAND[1], effLo, 100) -
-                    fraction(EFFICIENCY_BAND[0], effLo, 100),
-                ),
-              }}
-            />
-            <div
-              className="absolute top-0 -ml-px h-5 w-[3px] bg-fg"
-              style={{ left: pct(fraction(efficiencyPct, effLo, 100)) }}
-            />
-          </>
-        }
-        ticks={[
-          { at: 0, text: String(effLo) },
-          { at: fraction(EFFICIENCY_BAND[0], effLo, 100), text: String(EFFICIENCY_BAND[0]) },
-          { at: fraction(EFFICIENCY_BAND[1], effLo, 100), text: String(EFFICIENCY_BAND[1]) },
-          { at: 1, text: '100' },
-        ]}
-      />
-
-      <Score
-        title={`Refugo = (bobinas segregadas + papel ao pulper nas quebras) / produção bruta. Segregadas ${num(scrap.segregatedT, 1)} t; quebras ${num(scrap.breakT, 1)} t (duração × XI-0001 antes da quebra); bruta ${num(scrap.grossT, 1)} t. Meta ≤ ${num(SCRAP_TARGET_PCT, 1)} %.`}
-        label="Refugo"
-        value={num(scrap.pct, 1)}
-        unit="%"
-        note={
-          <>
-            meta ≤ <span className="font-mono">{num(SCRAP_TARGET_PCT, 1)}</span> %
-          </>
-        }
-        bar={
-          <>
-            <div className="absolute inset-x-0 top-1.5 h-2 bg-line" />
-            <div
-              className="absolute top-1.5 left-0 h-2 bg-band"
-              style={{ width: pct(fraction(SCRAP_TARGET_PCT, 0, scrapMax)) }}
-            />
-            <div
-              className="absolute top-0 -ml-px h-5 w-[3px]"
-              style={{
-                left: pct(fraction(scrap.pct, 0, scrapMax)),
-                background:
-                  scrap.pct > SCRAP_TARGET_PCT ? 'var(--color-alarm-2)' : 'var(--color-fg)',
-              }}
-            />
-          </>
-        }
-        ticks={[
-          { at: 0, text: '0' },
-          { at: fraction(SCRAP_TARGET_PCT, 0, scrapMax), text: String(SCRAP_TARGET_PCT) },
-          { at: 1, text: String(scrapMax) },
-        ]}
-      />
-    </Panel>
-  );
-}
-
-function Score({
-  title,
-  label,
-  value,
-  unit,
-  note,
-  bar,
-  ticks,
-}: {
-  readonly title: string;
-  readonly label: string;
-  readonly value: string;
-  readonly unit: string;
-  readonly note: ReactNode;
-  readonly bar: ReactNode;
-  readonly ticks: readonly { readonly at: number; readonly text: ReactNode }[];
-}) {
-  return (
-    <div title={title}>
-      {/*
-        O rótulo tinha largura fixa de 140 px (`w-35`).
-
-        Num painel de um terço de 1280 px sobram ~347 px para rótulo, valor,
-        unidade e nota — e os 140 px fixos não deixavam nada ceder: a nota à
-        direita era empurrada para fora da sua própria caixa e subia por cima do
-        valor. Agora o rótulo é o que cede (`min-w-0` com `truncate`) e a nota
-        tem o espaço dela garantido, porque é a linha mais curta das duas.
-      */}
-      <div className="mb-2 flex items-baseline gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] text-fg-2 largo:flex-none largo:basis-35">
-          {label}
-        </span>
-        <span className="shrink-0 font-mono text-[22px] font-medium">{value}</span>
-        <span className="shrink-0 text-[12px] text-fg-2">{unit}</span>
-        <span className="hidden flex-1 largo:block" />
-        <span className="shrink-0 text-right text-[11px] whitespace-nowrap text-fg-3">{note}</span>
-      </div>
-      <div className="relative h-5">{bar}</div>
-      {/*
-        Os rótulos da escala, em dois arranjos.
-
-        De `largo` para cima cada rótulo fica **sob a marca dele**, posicionado
-        em porcentagem — é o arranjo que o desenho pede, e o que faz "ritmo" e
-        "meta" dizerem onde cada um está.
-
-        Abaixo disso o painel tem um terço de 1280 px, e aí o arranjo não cabe:
-        com o ritmo em 90 % da meta, "ritmo 324" centrado em 90 % e "meta 360"
-        encostado à direita ocupam o mesmo lugar, e um cobre o outro. Então os
-        rótulos passam a dividir a linha em partes iguais. A posição exata não
-        se perde: ela continua marcada no traço vertical em cima da barra, que é
-        de onde ela sempre veio — o rótulo só carrega o número.
-      */}
-      <div className="mt-1 flex h-3.5 justify-between gap-2 text-[10px] text-fg-3 largo:relative largo:block">
-        {ticks.map((tick, index) => (
-          <span
-            key={index}
-            className={`whitespace-nowrap largo:absolute ${
-              tick.at <= 0
-                ? 'largo:left-0'
-                : tick.at >= 1
-                  ? 'largo:right-0'
-                  : 'largo:-translate-x-1/2'
-            } ${typeof tick.text === 'string' ? 'font-mono' : ''}`}
-            style={tick.at > 0 && tick.at < 1 ? { left: pct(tick.at) } : undefined}
-          >
-            {tick.text}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------- alarmes ativos */
-
-interface StandingAlarm {
+export interface StandingAlarm {
   readonly alarm: Alarm;
   readonly priority: DesignPriority;
   readonly fixed: boolean;
@@ -311,100 +52,6 @@ export function standingAlarms(real: readonly Alarm[], fixed: readonly Alarm[]):
   );
 }
 
-export function ActiveAlarms({
-  alarms,
-  values,
-  now,
-  onOpen,
-}: {
-  readonly alarms: readonly StandingAlarm[];
-  readonly values: ReadonlyMap<string, number>;
-  readonly now: number;
-  readonly onOpen: (tag: string) => void;
-}) {
-  return (
-    <Panel
-      help="turno.alarmes"
-      title="Alarmes ativos"
-      aside="por prioridade e tempo ativo"
-      bodyClassName="flex min-h-0 flex-col"
-    >
-      {alarms.length === 0 ? (
-        <p className="border-t border-line py-4 text-[12px] text-fg-2">Nenhum alarme em pé.</p>
-      ) : (
-        <ul className="min-h-0 flex-1 pr-1">
-          {alarms.map(({ alarm, priority }) => {
-            const scale = tagScale(alarm.tag);
-            const pv = values.get(alarm.tag) ?? alarm.peakValue;
-            return (
-              <li key={alarm.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpen(alarm.tag);
-                  }}
-                  className="grid w-full min-w-0 grid-cols-[24px_minmax(0,1fr)_72px] items-center gap-x-2 gap-y-2 border-t border-line py-3.5 text-left hover:bg-hover largo:grid-cols-[24px_minmax(0,1fr)_88px] largo:gap-x-3"
-                >
-                  <span className="row-span-2 self-start">
-                    <PriorityBadge priority={priority} />
-                  </span>
-                  <span className="flex min-w-0 items-baseline gap-2">
-                    <span className="shrink-0 font-mono text-[11px] whitespace-nowrap text-fg-2">
-                      {alarm.tag}
-                    </span>
-                    {/* o nome da variável é o que cede; o `title` guarda inteiro */}
-                    <span className="min-w-0 truncate text-[13px]" title={alarmText(alarm)}>
-                      {alarmText(alarm)}
-                    </span>
-                  </span>
-                  <span className="text-right text-[11px] whitespace-nowrap text-fg-3">
-                    há{' '}
-                    <span className="font-mono text-fg">
-                      {ago(now - Date.parse(alarm.raisedAt))}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-2.5">
-                    {scale ? (
-                      <RangeBar
-                        size="sm"
-                        className="flex-1"
-                        min={scale.min}
-                        max={scale.max}
-                        ll={scale.ll}
-                        l={scale.l}
-                        h={scale.h}
-                        hh={scale.hh}
-                        target={scale.target}
-                        pv={pv}
-                        priority={priority}
-                      />
-                    ) : (
-                      <span className="flex-1" />
-                    )}
-                    <span
-                      className="min-w-9 text-right font-mono text-[13px] font-semibold"
-                      style={{ color: PRIORITY_COLOR[priority] }}
-                    >
-                      {tagValue(pv, scale?.unit ?? '')}
-                    </span>
-                    <span className="w-10 text-[11px] text-fg-2">{scale?.unit ?? ''}</span>
-                  </span>
-                  <span className="text-right font-mono text-[11px] text-fg-3">
-                    {hhmm(alarm.raisedAt)}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="border-t border-line pt-3 text-[11px] text-fg-3">
-        Barras: faixa operacional L–H, marcas LL/HH, alvo e PV
-      </p>
-    </Panel>
-  );
-}
-
 /** `28 min`, `2 h 20`: há quanto tempo. */
 export function ago(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
@@ -432,7 +79,7 @@ export interface HandoverItem {
  *
  * Então o texto é remontado dos nós, recursivamente. Só serve para o `title`.
  */
-function textoDe(node: ReactNode): string {
+export function textoDe(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === 'boolean') return '';
   if (typeof node === 'string' || typeof node === 'number') return String(node);
   if (Array.isArray(node)) return node.map(textoDe).join('');
@@ -441,86 +88,6 @@ function textoDe(node: ReactNode): string {
     return textoDe(props?.children);
   }
   return '';
-}
-
-export function Handover({
-  items,
-  deliverAt,
-}: {
-  readonly items: readonly HandoverItem[];
-  readonly deliverAt: string;
-}) {
-  const [done, setDone] = useState<ReadonlySet<string>>(new Set());
-  return (
-    <Panel
-      help="turno.passagem"
-      title="Passagem de turno"
-      label="Pendências da passagem de turno"
-      aside={
-        <span>
-          <span className="font-mono text-fg">{items.length}</span>{' '}
-          {items.length === 1 ? 'pendência' : 'pendências'} · entrega{' '}
-          <span className="font-mono">{deliverAt}</span>
-        </span>
-      }
-      bodyClassName="min-h-0"
-    >
-      {items.length === 0 ? (
-        <p className="border-t border-line py-4 text-[12px] text-fg-2">
-          Nada pendente para o próximo turno.
-        </p>
-      ) : (
-        <ul>
-          {items.map((item) => {
-            const id = `handover-${item.id}`;
-            return (
-              <li
-                key={item.id}
-                className="flex min-h-14.5 items-center gap-3 border-t border-line py-2"
-              >
-                <input
-                  id={id}
-                  type="checkbox"
-                  checked={done.has(item.id)}
-                  onChange={() => {
-                    setDone((current) => {
-                      const next = new Set(current);
-                      if (next.has(item.id)) next.delete(item.id);
-                      else next.add(item.id);
-                      return next;
-                    });
-                  }}
-                  className="size-4 shrink-0 accent-action"
-                />
-                {/*
-                  O título era texto livre numa caixa sem largura mínima.
-
-                  Com o chip à direita — "NM-205916 · P1" ou o botão "Ver
-                  tendência" — e um painel de um terço de 1280 px, sobravam uns
-                  120 px para a frase, e ela quebrava numa palavra por linha.
-                  Duas linhas no máximo, com reticências na segunda: a frase
-                  inteira fica no `title`, e o que o olho precisa saber é de que
-                  mancal ou de que bobina se trata, que está no começo.
-                */}
-                <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5">
-                  <span
-                    title={textoDe(item.title)}
-                    className={`line-clamp-2 text-[13px] ${done.has(item.id) ? 'text-fg-3 line-through' : ''}`}
-                  >
-                    {item.title}
-                  </span>
-                  <span title={textoDe(item.detail)} className="truncate text-[11px] text-fg-3">
-                    {item.detail}
-                  </span>
-                </label>
-                {item.chip}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Panel>
-  );
 }
 
 /** O chip à direita: estado em texto, com borda. */

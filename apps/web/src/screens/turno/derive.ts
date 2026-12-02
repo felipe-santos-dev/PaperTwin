@@ -1,10 +1,10 @@
-import type { Alarm, GradeChange, SetpointChange, WebBreak } from '@mp1/shared';
+import type { Alarm, GradeChange, Round, SetpointChange, WebBreak } from '@mp1/shared';
 import { processVariable } from '@mp1/shared';
 
 import type { ReelHold } from '../../api/fixtures';
-import { num } from '../../ui/format';
+import { hhmm, num } from '../../ui/format';
 import { tagScale } from '../../ui/tagScale';
-import type { ReelView, ShiftView } from '../../api/process';
+import type { ReelView, ShiftDetail, ShiftView } from '../../api/process';
 import { valueAt, type Point } from '../../ui/chart/series';
 import type { EventKind } from '../../ui/EventMarker';
 
@@ -203,6 +203,13 @@ export interface TimelineEvent {
   readonly illustrative: boolean;
   readonly title: string;
   readonly meta: string;
+  /**
+   * De onde o evento veio, para a coluna "Origem" do registro.
+   *
+   * É quem registrou, não o sistema que guardou: o setpoint traz quem escreveu,
+   * a ronda traz o inspetor, e o que ninguém assina traz a área responsável.
+   */
+  readonly source: string;
   /** A TAG que o detalhe mostra numa barra de faixa, quando há. */
   readonly tag: string | null;
   readonly value: number | null;
@@ -233,6 +240,8 @@ export interface EventSources {
   readonly alarms: readonly Alarm[];
   readonly fixedAlarms: readonly Alarm[];
   readonly holds: readonly ReelHold[];
+  /** As rondas do turno: cada início e cada conclusão é um evento. */
+  readonly rounds?: readonly Round[];
 }
 
 const minutes = (ms: number) => `${String(Math.round(ms / 60_000))} min`;
@@ -259,6 +268,7 @@ export function timelineEvents(src: EventSources): TimelineEvent[] {
       illustrative: false,
       title: `Quebra de folha · ${item.section}`,
       meta: `${item.endedAt ? minutes(ms) : 'em andamento'} · ${item.probableCause}`,
+      source: 'Operação',
       tag: null,
       value: null,
       reel: null,
@@ -280,6 +290,7 @@ export function timelineEvents(src: EventSources): TimelineEvent[] {
         item.affectedReels.length > 0
           ? `bobinas afetadas: ${item.affectedReels.join(', ')}`
           : 'nenhuma bobina afetada',
+      source: 'Produção',
       tag: null,
       value: null,
       reel: item.affectedReels[0] ?? null,
@@ -298,6 +309,7 @@ export function timelineEvents(src: EventSources): TimelineEvent[] {
       illustrative: false,
       title: `${item.tag} · SP ${fmt(item.previousValue)} → ${fmt(item.newValue)} ${item.unit}`,
       meta: `${item.changedBy} · ${item.reason}`,
+      source: item.changedBy,
       tag: item.tag,
       value: item.newValue,
       reel: null,
@@ -323,6 +335,7 @@ export function timelineEvents(src: EventSources): TimelineEvent[] {
       illustrative: fixed,
       title: alarmText(alarm),
       meta: `pior valor ${fmt(alarm.peakValue)} · limite ${fmt(alarm.threshold)} · ${alarm.state}`,
+      source: 'Operação',
       tag: alarm.tag,
       value: alarm.peakValue,
       reel: null,
@@ -344,11 +357,65 @@ export function timelineEvents(src: EventSources): TimelineEvent[] {
         ? `Bobina ${String(hold.reelNumber)} retida para reteste`
         : `Bobina ${String(hold.reelNumber)} em avaliação`,
       meta: hold.reason,
+      source: 'Laboratório',
       tag: hold.tag,
       value: hold.value,
       reel: hold.reelNumber,
       end: null,
     });
+  }
+
+  /**
+   * A ronda entra duas vezes: quando começa e quando termina.
+   *
+   * São dois fatos diferentes para quem lê o registro — "o inspetor saiu" e "o
+   * inspetor voltou, com tantos achados" —, e é o que o protótipo mostra nas
+   * duas linhas de ronda do registro de eventos.
+   */
+  for (const round of src.rounds ?? []) {
+    const started = Date.parse(round.startedAt);
+    if (inside(started)) {
+      out.push({
+        id: `ronda:${round.id}:inicio`,
+        kind: 'ronda',
+        t: started,
+        short: 'Ronda',
+        illustrative: false,
+        title: `Ronda iniciada · ${String(round.points.length)} ${round.points.length === 1 ? 'ponto' : 'pontos'}`,
+        meta: `${round.inspector} · início ${hhmm(round.startedAt)}`,
+        source: round.inspector,
+        tag: null,
+        value: null,
+        reel: null,
+        end: null,
+      });
+    }
+    const finished = round.finishedAt ? Date.parse(round.finishedAt) : null;
+    if (finished !== null && inside(finished)) {
+      const flagged = round.points.filter(
+        (point) => point.noise !== 'normal' || point.leak !== 'nenhum',
+      );
+      out.push({
+        id: `ronda:${round.id}:fim`,
+        kind: 'ronda',
+        t: finished,
+        short: 'Ronda ✓',
+        illustrative: false,
+        title:
+          flagged.length === 0
+            ? 'Ronda concluída · nenhum achado'
+            : `Ronda concluída · ${String(flagged.length)} ${flagged.length === 1 ? 'achado' : 'achados'}`,
+        meta:
+          flagged.length === 0
+            ? `${round.inspector} · todos os pontos normais`
+            : `${round.inspector} · ${flagged.map((point) => point.assetTag).join(', ')}`,
+        source: round.inspector,
+        tag: null,
+        value: null,
+        reel: null,
+        end: null,
+      });
+    }
   }
 
   return out.sort((a, b) => a.t - b.t);
@@ -362,6 +429,7 @@ export function eventCounts(events: readonly TimelineEvent[]): Record<EventKind,
     alarme: 0,
     setpoint: 0,
     bobina: 0,
+    ronda: 0,
   };
   for (const event of events) counts[event.kind] += 1;
   return counts;
@@ -396,6 +464,116 @@ export function lanes(
     ends[lane] = x + width;
     return lane;
   });
+}
+
+/* ----------------------------------------------------- comparação de turnos */
+
+export interface ShiftScore {
+  readonly id: string;
+  /** `15/06 B`: o dia de operação e a letra. */
+  readonly label: string;
+  /** O turno que a tela mostra, que é o que a comparação quer destacar. */
+  readonly current: boolean;
+  readonly productionT: number;
+  readonly efficiencyPct: number;
+  readonly scrapPct: number;
+  readonly breaks: number;
+}
+
+/**
+ * O placar de um turno **nos primeiros `minutes` minutos dele**.
+ *
+ * É o recorte que faz a comparação ser justa, e é o ponto todo do bloco: às
+ * 18:00 o turno em curso tem 240 min e o de ontem tem 480, e comparar 189 t com
+ * 371 t não diz nada sobre quem está indo melhor. Cortados no mesmo minuto, os
+ * quatro números respondem à pergunta que alguém faz de verdade — "estamos
+ * acima ou abaixo do que este turno costuma fazer até esta hora".
+ *
+ * As quatro contas saem do detalhe do turno, e **são as mesmas para os quatro**,
+ * inclusive para o em curso:
+ *
+ * - **produção**: a massa das bobinas que *fecharam* dentro da janela. Não é a
+ *   integral de XI-0001 que o indicador de cima usa — um turno encerrado não
+ *   tem mais série arquivada no historiador do instantâneo, e uma coluna com
+ *   duas contas diferentes seria pior que uma coluna com uma conta mais grossa.
+ *   A diferença é a bobina em curso, que aqui não conta para ninguém.
+ * - **eficiência de tempo**: o mesmo `timeEfficiencyPct` do indicador.
+ * - **refugo**: a massa segregada sobre a massa fechada. Sem a série não há
+ *   como estimar o papel que foi ao pulper na quebra, e inventá-lo seria pior.
+ * - **quebras**: as que começaram dentro da janela.
+ */
+export function shiftScore(
+  detail: ShiftDetail,
+  minutes: number,
+  /**
+   * O id do turno que a tela está mostrando.
+   *
+   * É isto, e não `endedAt === null`, que define o turno em curso aqui. No
+   * instantâneo de demonstração **os dois** turnos vêm com `endedAt` nulo — a
+   * simulação nunca fechou o turno A —, e pela ausência de fim os dois seriam
+   * "em curso", os dois ficariam azuis e a comparação perderia o seu ponto de
+   * referência. O turno em curso é um só: o do cabeçalho da tela.
+   */
+  currentId: string,
+): ShiftScore {
+  const from = Date.parse(detail.shift.startedAt);
+  const cut = from + minutes * 60_000;
+
+  const closed = detail.reels.filter((reel) => {
+    const end = reel.endedAt ? Date.parse(reel.endedAt) : null;
+    return end !== null && end <= cut;
+  });
+  const productionT = closed.reduce((total, reel) => total + (reel.weightT ?? 0), 0);
+  const segregatedT = closed
+    .filter((reel) => reel.disposition === 'segregada')
+    .reduce((total, reel) => total + (reel.weightT ?? 0), 0);
+
+  const breaks = detail.webBreaks.filter((item) => {
+    const start = Date.parse(item.startedAt);
+    return start >= from && start <= cut;
+  });
+  const breakMinutes =
+    breaks.reduce((total, item) => {
+      const start = Date.parse(item.startedAt);
+      const end = item.endedAt ? Math.min(cut, Date.parse(item.endedAt)) : cut;
+      return total + Math.max(0, end - start);
+    }, 0) / 60_000;
+
+  const date = new Date(detail.shift.operationDate);
+  const day = Number.isNaN(date.getTime())
+    ? detail.shift.operationDate
+    : `${String(date.getUTCDate()).padStart(2, '0')}/${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+  return {
+    id: detail.shift.id,
+    label: `${day} ${detail.shift.letter}`,
+    current: detail.shift.id === currentId,
+    productionT,
+    efficiencyPct: timeEfficiencyPct(minutes, breakMinutes),
+    scrapPct: productionT > 0 ? (segregatedT / productionT) * 100 : 0,
+    breaks: breaks.length,
+  };
+}
+
+/* ------------------------------------------------------- bobinas do turno */
+
+export interface ReelTally {
+  readonly closed: number;
+  readonly held: number;
+  readonly downgraded: number;
+  readonly segregated: number;
+}
+
+/** Quantas bobinas o turno fechou, e em que destino elas pararam. */
+export function reelTally(reels: readonly ReelView[], holds: readonly ReelHold[]): ReelTally {
+  const closed = reels.filter((reel) => reel.endedAt !== null);
+  const numbers = new Set(closed.map((reel) => reel.number));
+  return {
+    closed: closed.length,
+    held: holds.filter((hold) => hold.status === 'retida' && numbers.has(hold.reelNumber)).length,
+    downgraded: closed.filter((reel) => reel.disposition === 'rebaixada').length,
+    segregated: closed.filter((reel) => reel.disposition === 'segregada').length,
+  };
 }
 
 /**

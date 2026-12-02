@@ -12,28 +12,36 @@ import {
   breakMs,
   production,
   PRODUCTION_TAG,
+  reelTally,
   scrap,
   seriesOf,
+  shiftScore,
   shiftWindow,
   SPEED_TAG,
   timelineEvents,
   type Window,
 } from './turno/derive';
 import { PageHeader } from '../ui/PageHeader';
-import { PageSection } from '../ui/SectionTitle';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
 import { Seg } from '../ui/Seg';
-import { ActiveAlarms, Handover, handoverItems, Scoreboard, standingAlarms } from './turno/Support';
+import { Atencao } from './turno/Atencao';
+import { Indicadores } from './turno/Indicadores';
+import { Registro } from './turno/Registro';
+import { handoverItems, standingAlarms } from './turno/Support';
 import { Timeline, WINDOW_LABEL, type TimelineWindow } from './turno/Timeline';
+import { UltimosTurnos } from './turno/UltimosTurnos';
 
 /**
  * Turno — o que aconteceu, onde estamos e o que fica para o próximo.
  *
- * A linha do tempo é o visual principal: velocidade, produção acumulada e
- * bobinas no mesmo eixo, com os eventos marcados em cima. Embaixo, o placar, os
- * alarmes em pé e a passagem de turno.
+ * A página tem três seções. **Agora**: a faixa de indicadores, a linha do tempo
+ * e o "Precisa de atenção" ao lado. **Últimos turnos**: os mesmos quatro
+ * números dos quatro últimos turnos, cortados no mesmo minuto. **Registro de
+ * eventos**: a tabela de tudo o que aconteceu na janela, com filtro por tipo.
  *
  * Quase tudo é leitura da API. O que não é — as bobinas paradas pela qualidade
- * e a cola AKD — vem do cenário fixo e leva o selo "ilustrativo".
+ * e a cola AKD — vem do cenário fixo, e o selo DEMONSTRAÇÃO da barra diz, uma
+ * vez, que nesta sessão os números são de demonstração.
  */
 
 export interface TurnoScreenProps {
@@ -46,6 +54,9 @@ export interface TurnoScreenProps {
 }
 
 const HOUR = 3_600_000;
+
+/** Quantos turnos a comparação de baixo mostra, contando o em curso. */
+const COMPARADOS = 4;
 
 /** A dosagem de cola: a TAG do cenário que termina na bobina retida. */
 const AKD_TAG = 'FIC-107';
@@ -63,13 +74,32 @@ export function TurnoScreen({
     useCallback(
       async (signal: AbortSignal) => {
         const [shifts, values] = await Promise.all([
-          gateway.shifts({ limit: 3 }, signal),
+          gateway.shifts({ limit: COMPARADOS }, signal),
           gateway.processValues({}, signal),
         ]);
         const current = shifts.shifts.find((shift) => shift.endedAt === null) ?? shifts.shifts[0];
         if (!current) return null;
-        const detail = await gateway.shift(current.id, signal);
-        return { detail, values };
+        /**
+         * O detalhe dos quatro turnos, de uma vez.
+         *
+         * A comparação de baixo precisa das bobinas e das quebras de cada um —
+         * `shiftScore` conta nos primeiros N minutos, e a lista de turnos não
+         * traz nem bobina nem quebra. Um turno que falhe vira `null` e sai da
+         * comparação: perder uma coluna é melhor que derrubar a tela do turno
+         * em curso por causa de um turno de ontem.
+         */
+        const details = await Promise.all(
+          shifts.shifts
+            .slice(0, COMPARADOS)
+            .map((shift) => gateway.shift(shift.id, signal).catch(() => null)),
+        );
+        const detail = details.find((item) => item?.shift.id === current.id);
+        if (!detail) return null;
+        return {
+          detail,
+          values,
+          others: details.filter((item): item is ShiftDetail => item !== null),
+        };
       },
       [gateway],
     ),
@@ -88,6 +118,7 @@ export function TurnoScreen({
             gateway={gateway}
             detail={data.detail}
             values={data.values}
+            others={data.others}
             mode={mode}
             onMode={setMode}
             onSelectReel={onSelectReel}
@@ -104,6 +135,7 @@ export function TurnoScreen({
 interface Base {
   readonly detail: ShiftDetail;
   readonly values: ProcessValues;
+  readonly others: readonly ShiftDetail[];
 }
 
 function windowOf(mode: TimelineWindow, shift: Window, now: number): Window {
@@ -116,6 +148,7 @@ function ShiftBody({
   gateway,
   detail,
   values,
+  others,
   mode,
   onMode,
   onSelectReel,
@@ -221,6 +254,7 @@ function ShiftBody({
           alarms: data.alarms.alarms,
           fixedAlarms: data.fixed.alarms,
           holds: data.holds.holds,
+          rounds: detail.rounds,
         });
 
         const pv = new Map<string, number>([
@@ -254,15 +288,24 @@ function ShiftBody({
           onOpenTag,
         });
 
+        /**
+         * A comparação corta todos os turnos no minuto do turno em curso.
+         *
+         * Arredondado ao minuto porque é a unidade em que o cabeçalho e o
+         * título do bloco falam dela — "nos primeiros 240 min" tem de ser o
+         * mesmo 240 que o corte usou.
+         */
+        const corte = Math.round(elapsedMin);
+        const scores = others.map((item) => shiftScore(item, corte, shift.id));
+
         return (
           <>
             {/*
               O cabeçalho é da tela, e os números dele são do turno.
 
               Janela, quanto já correu e a entrega: é o que alguém pergunta ao
-              abrir a tela, e é o que estava espalhado entre o `aside` do placar
-              e a barra superior. O segmentado da janela veio do `aside` da
-              linha do tempo: ele manda na tela inteira, não só naquele painel.
+              abrir a tela. O segmentado da janela manda na tela inteira, não
+              só na linha do tempo, e por isso fica aqui.
             */}
             <PageHeader
               title={`Turno ${shift.letter}`}
@@ -279,7 +322,8 @@ function ShiftBody({
               }
               index={[
                 { id: 't-agora', label: 'Agora' },
-                { id: 't-apoio', label: 'Placar e passagem' },
+                { id: 't-comp', label: 'Últimos turnos' },
+                { id: 't-ev', label: 'Eventos' },
               ]}
               actions={
                 <Seg
@@ -299,53 +343,69 @@ function ShiftBody({
               }
             />
             <PageSection id="t-agora">
-              <Timeline
-                window={window}
-                now={now}
-                mode={mode}
-                onMode={onMode}
-                unavailable={gateway.kind === 'demo' ? ['24h', '3turnos'] : []}
-                speed={speedSeries}
-                speedScale={{
-                  min: speedVar?.min ?? 1200,
-                  max: speedVar?.max ?? 1300,
-                  target: speedVar?.target ?? null,
-                }}
-                prod={prodWin}
-                reels={data.reels.reels}
-                holds={data.holds.holds}
-                events={events}
-                onOpenReel={onSelectReel}
-                onOpenTag={onOpenTag}
-                onOpenBreak={onOpenBreak}
+              <Indicadores
+                prod={prodShift}
+                breaks={shiftBreaks.length}
+                breakMinutes={breakMinutes}
+                scrap={scrap(shiftReels, shiftBreaks, prodSeries, prodShift.nowT, now)}
+                elapsedMin={elapsedMin}
+                reels={reelTally(shiftReels, data.holds.holds)}
               />
-            </PageSection>
-            <PageSection id="t-apoio">
               {/*
-              `min-h-88`, e não `h-88`.
+                A coluna da direita tem largura fixa, e a esquerda fica com o
+                resto: 440 px é o que o protótipo reserva para "Precisa de
+                atenção", e a linha do tempo é o desenho que ganha com cada
+                pixel a mais de largura — ela tem oito horas no eixo.
 
-              Com altura travada em 352 px e sem rolagem própria (a regra "só a
-              página rola"), a lista de alarmes que não cabia **transbordava** e
-              ia desenhar por cima da legenda "Barras: faixa operacional…" no
-              rodapé do painel. Clipar ou sobrepor são as duas saídas erradas; a
-              terceira é o painel crescer e a página rolar.
-            */}
-              <div className="grid min-h-88 grid-cols-3 gap-4">
-                <Scoreboard
-                  prod={prodShift}
-                  breaks={shiftBreaks.length}
-                  breakMinutes={breakMinutes}
-                  scrap={scrap(shiftReels, shiftBreaks, prodSeries, prodShift.nowT, now)}
-                  elapsedMin={elapsedMin}
+                `min-h-0` não entra aqui: sem rolagem própria, ele encolheria a
+                coluna até a altura da linha da grade e o conteúdo sairia por
+                baixo, desenhando por cima da seção seguinte.
+              */}
+              <div className="mt-4 grid grid-cols-[minmax(0,1fr)_440px] items-start gap-4">
+                <Timeline
+                  window={window}
+                  now={now}
+                  mode={mode}
+                  onMode={onMode}
+                  unavailable={gateway.kind === 'demo' ? ['24h', '3turnos'] : []}
+                  speed={speedSeries}
+                  speedScale={{
+                    min: speedVar?.min ?? 1200,
+                    max: speedVar?.max ?? 1300,
+                    target: speedVar?.target ?? null,
+                  }}
+                  prod={prodWin}
+                  reels={data.reels.reels}
+                  holds={data.holds.holds}
+                  events={events}
+                  onOpenReel={onSelectReel}
+                  onOpenTag={onOpenTag}
+                  onOpenBreak={onOpenBreak}
                 />
-                <ActiveAlarms
+                <Atencao
                   alarms={standingAlarms(data.alarms.alarms, data.fixed.alarms)}
+                  items={items}
                   values={pv}
                   now={now}
-                  onOpen={onOpenTag}
+                  deliverAt={hhmm(new Date(shiftWin.to).toISOString())}
+                  onOpenTag={onOpenTag}
                 />
-                <Handover items={items} deliverAt={hhmm(new Date(shiftWin.to).toISOString())} />
               </div>
+            </PageSection>
+            <PageSection id="t-comp">
+              <SectionTitle
+                title="Últimos turnos"
+                hint={`mesmo intervalo de ${String(corte)} min, para comparar justo`}
+              />
+              <UltimosTurnos scores={scores} minutes={corte} />
+            </PageSection>
+            <PageSection id="t-ev">
+              <Registro
+                events={events}
+                onOpenTag={onOpenTag}
+                onOpenReel={onSelectReel}
+                onOpenBreak={onOpenBreak}
+              />
             </PageSection>
           </>
         );

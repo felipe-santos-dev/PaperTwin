@@ -4950,10 +4950,14 @@ Tudo verde, e medido depois da última correção de código:
 verdes em `b65c7a4`, e o e2e daquele commit tinha fechado 209 × 0 — por isso as
 15 falhas de carga precisaram de prova, e não de desculpa.
 
-### Arquivos, por commit sugerido
+### Arquivos, por commit
 
-`Claude outputs/corrige-ci-lockfile.patch` continua fora: ele não é da fase, e
-não está em nenhum destes commits.
+Cinco commits, feitos depois da verificação verde.
+
+`Claude outputs/corrige-ci-lockfile.patch` fica fora: ele não é da fase, e não
+está em nenhum destes commits. `reference/MODO-CONTINUO.md` também fica fora
+daqui — ele entra no primeiro commit da Fase 4, junto com as regras de commit
+novas que ele passa a carregar.
 
 **1. Componentes compartilhados, e a ronda como tipo de evento**
 
@@ -5007,7 +5011,6 @@ apps/web/e2e/busca.spec.ts
 apps/web/e2e/manutencao.spec.ts
 apps/web/e2e/qualidade.spec.ts
 apps/web/e2e/tendencia.spec.ts
-reference/MODO-CONTINUO.md
 reference/revisao.md
 docs/progress.md
 ```

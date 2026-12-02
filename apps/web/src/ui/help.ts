@@ -34,30 +34,47 @@ export const HELP = {
       'Um evento abre o que ele é; uma bobina abre a tela de Bobinas. Os botões à direita trocam a janela.',
   },
   'turno.placar': {
-    shows: 'Produção, eficiência, quebras e refugo do turno, até agora.',
+    shows: 'Produção, eficiência de tempo, refugo e bobinas do turno, até agora.',
     read: 'Na produção, a barra é o acumulado e o traço é o ritmo da meta neste instante: atrás do traço, o turno está devendo. Refugo e eficiência têm a meta marcada na própria barra.',
-    click: 'Nada aqui é clicável: é leitura.',
+    click: 'Nada aqui é clicável: é leitura. O `title` de cada indicador traz a conta inteira.',
   },
-  'turno.alarmes': {
-    shows: 'Os alarmes em pé, um por TAG, do mais grave para o mais antigo.',
-    read: 'O quadradinho é a prioridade, sendo 1 a pior. Ao lado vem há quanto tempo o alarme está em pé e onde o PV está na faixa.',
-    click: 'Clicar no alarme abre a tendência daquela TAG em Processo.',
-  },
-  'turno.passagem': {
+  'turno.atencao': {
     shows:
-      'O que fica para o próximo turno: bobina retida, nota aberta, ponto de ronda com achado e o que o turno anotou.',
-    read: 'Cada linha diz de onde a pendência veio. A contagem no alto é o que ainda não foi marcado.',
+      'O que pede ação agora: os alarmes em pé, um por TAG, e as pendências da passagem de turno.',
+    read: 'No alarme, o quadradinho é a prioridade (1 é a pior) e ao lado vem há quanto tempo ele está em pé. A pendência diz de onde veio, e a contagem do grupo é o que ainda não foi marcado.',
     click:
-      'A caixinha risca a pendência só na tua tela, não manda nada para a API. Onde há nota ou TAG, a linha abre o registro.',
+      'O alarme abre a tendência da TAG em Processo. A caixinha risca a pendência só na tua tela, sem mandar nada para a API.',
+  },
+  'turno.ultimos-turnos': {
+    shows: 'Produção, eficiência de tempo, refugo e quebras dos últimos turnos.',
+    read: 'Todos os turnos são cortados no mesmo minuto do turno em curso, senão um turno inteiro ganharia de meio turno sem querer. A barra azul é o turno de agora.',
+    click: 'Nada aqui é clicável: é comparação.',
+  },
+  'turno.registro': {
+    shows: 'Todos os eventos da janela em tabela, do mais recente para o mais antigo.',
+    read: 'É a mesma lista que a linha do tempo desenha, por extenso. A segunda linha de cada evento traz o detalhe: a causa provável da quebra, o motivo do setpoint, os achados da ronda.',
+    click:
+      'Os chips acima ligam e desligam cada tipo. No fim da linha, a quebra abre o replay, a bobina abre Bobinas e a TAG abre a tendência.',
   },
 
   // Processo
 
   'processo.variaveis': {
-    shows: 'As variáveis da seção escolhida: faixa, PV, setpoint e a última hora.',
-    read: 'Na barra, a parte clara é a faixa L–H e as marcas altas são LL e HH; a barra vertical é o PV e o triângulo é o SP. Fora da faixa, o PV ganha a cor da prioridade.',
+    shows:
+      'As variáveis da seção escolhida em quatro colunas: variável, faixa, PV e a última hora.',
+    read: 'Na barra, a parte clara é a faixa L–H e as marcas altas são LL e HH; a barra vertical é o PV e o triângulo é o SP — que por isso não tem coluna própria. Fora da faixa, o PV ganha a cor da prioridade.',
     click:
-      'Clicar numa linha põe a TAG na tendência ao lado. "Só fora da faixa" esconde o que está em ordem.',
+      'Clicar numa linha soma ou tira a variável do gráfico ao lado, até quatro. "Só fora da faixa" esconde o que está em ordem.',
+  },
+  'processo.malhas': {
+    shows: 'Um cartão por malha da seção: PV, SP e a saída da malha de campo.',
+    read: 'CASCATA sai da estrutura do modelo — a medida de qualidade manda na malha de campo —, e a API não informa o modo do controlador. A saída é a posição da MV na faixa dela; sem MV no dado, ela sai como travessão.',
+    click: 'Nada aqui é clicável: é leitura.',
+  },
+  'processo.setpoints-turno': {
+    shows: 'As alterações de setpoint da seção: hora, malha, de, para, quem e motivo.',
+    read: 'O motivo começa pela categoria que o formulário obriga, porque a API não tem campo separado para ela. O valor anterior é o que o servidor leu no instante da escrita.',
+    click: 'O nome da malha abre a variável na tabela e na tendência.',
   },
   'processo.tendencia': {
     shows: 'Até quatro TAGs no mesmo eixo de tempo, cada uma na sua faixa.',
@@ -65,10 +82,10 @@ export const HELP = {
     click: 'O × tira a TAG. Os botões escolhem a janela; a tela mostra o que a fonte cobrir.',
   },
   'processo.setpoint': {
-    shows: 'A escrita de setpoint da malha escolhida e o histórico da seção.',
+    shows: 'A escrita de setpoint da malha escolhida.',
     read: 'O motivo é obrigatório e fica gravado com quem escreveu e quando. Malha escrava de cascata e modo de demonstração não aceitam escrita, e a tela diz por quê.',
     click:
-      'Escrever grava de verdade na simulação. "Simular esta malha" abre a tela de Simulação com ela, para ver a resposta antes. O histórico abaixo é só leitura.',
+      'Escrever grava de verdade na simulação. "Simular esta malha" abre a tela de Simulação com ela, para ver a resposta antes. O registro do que já foi escrito está ao lado.',
   },
   'processo.refino': {
     shows:
@@ -121,15 +138,21 @@ export const HELP = {
 
   // Laboratório
 
-  'laboratorio.matriz': {
-    shows: 'As últimas bobinas fechadas contra cada ensaio do laboratório.',
-    read: 'O ponto fica onde o resultado caiu dentro da especificação, e nos 10 % das pontas ele vira "no limite". Vazio é ensaio que não era daquela bobina; contorno é ensaio atrasado.',
-    click: 'Clicar no nome do ensaio abre a carta de controle dele ao lado.',
+  'laboratorio.jumbos': {
+    shows: 'As últimas bobinas fechadas, com as seis propriedades principais em marcadores.',
+    read: 'Quadrado rosa é fora da especificação, círculo cheio é dentro e círculo vazado é ensaio que ainda não saiu. As dezenove propriedades inteiras estão na seção "Histórico de laudos".',
+    click: 'Clicar numa bobina destaca o laudo dela na carta de controle ao lado.',
   },
   'laboratorio.carta': {
-    shows: 'A carta de controle do ensaio escolhido, bobina a bobina.',
-    read: 'LSC e LIC são a média ± 3σ de uma base que deixa as cinco últimas bobinas de fora — senão o desvio recente alargaria o próprio limite. O Cpk sai da mesma base.',
-    click: 'Nada aqui é clicável: a escolha do ensaio é na matriz ao lado.',
+    shows: 'A carta de controle da propriedade escolhida, bobina a bobina.',
+    read: 'LSC e LIC são a média ± 3σ de uma base que deixa as cinco últimas bobinas de fora — senão o desvio recente alargaria o próprio limite. LIE e LSE são a especificação, e o Cpk sai da mesma base.',
+    click:
+      'Os chips trocam a propriedade; as outras treze estão no seletor ao lado. O ponto grande é a bobina escolhida na lista.',
+  },
+  'laboratorio.laudos': {
+    shows: 'Todas as propriedades de laboratório das últimas bobinas, em tabela.',
+    read: 'Rosa é fora da especificação e rosa claro é no limite (10 % da faixa). "Atraso" é ensaio que era desta bobina e não saiu; célula vazia é ensaio que não era dela.',
+    click: 'Nada aqui é clicável: é o registro.',
   },
   'laboratorio.fila': {
     shows: 'Os ensaios que passaram do prazo e os que estão por vir.',
@@ -138,7 +161,7 @@ export const HELP = {
   },
   'laboratorio.lab-qcs': {
     shows: 'O que o laboratório mediu contra o que o scanner mediu na mesma bobina.',
-    read: 'O ponto cheio é o laboratório e o vazado é a média do QCS na janela da bobina. A banda é o quanto de diferença ainda é normal entre os dois métodos.',
+    read: 'A coluna QCS é a média do scanner na janela da bobina, amostrada no tempo. O Δ acima da tolerância — um quarto da faixa de especificação — fica âmbar: é hora de conferir a calibração.',
     click: 'Nada aqui é clicável: é leitura.',
   },
 
@@ -149,14 +172,25 @@ export const HELP = {
     read: 'A parte escura é o papel dentro da tolerância do QCS e a clara é o que saiu dela. O traço vertical é quebra. A bobina em formação tem o comprimento estimado por tempo × velocidade.',
     click: 'Clicar na faixa abre a bobina nos painéis ao lado.',
   },
+  'bobinas.rastreabilidade': {
+    shows: 'Os eventos da máquina na janela em que a bobina escolhida enrolava.',
+    read: 'É a mesma lista de eventos do Turno, recortada pelo início e pelo fim da bobina: alarme, troca de setpoint, troca de gramatura, quebra e retenção. Sem evento, a bobina enrolou sem nada acontecer.',
+    click: 'Uma quebra abre o replay dos 10 min anteriores a ela.',
+  },
+  'bobinas.destino': {
+    shows: 'Onde as bobinas fechadas do período pararam, e o motivo mais repetido.',
+    read: 'A retenção do laboratório ganha do destino da API: a bobina retida está retida, e não aprovada, senão a soma passaria do número de bobinas. A bobina em formação não entra, porque ainda não tem destino.',
+    click: 'Nada aqui é clicável: é o fechamento do dia.',
+  },
   'bobinas.mapa': {
     shows: 'A umidade da bobina escolhida ao longo da largura e do comprimento.',
-    read: 'Cada coluna é uma posição na largura e cada linha é um trecho da bobina. A escala sai da média e do 2σ CD reais da bobina.',
-    click: 'Nada aqui é clicável: é leitura.',
+    read: 'Cada coluna é um trecho do comprimento e cada linha é uma zona da largura, de LC a LA. A escala sai da média e do 2σ CD reais da bobina.',
+    click:
+      'Passar o mouse numa célula dá a umidade dela, a zona CD e em que quilômetro da bobina ela está.',
   },
   'bobinas.perfil': {
     shows: 'Gramatura, umidade e espessura da bobina ao longo do comprimento.',
-    read: 'A linha é a média na largura, a cada instante. A banda é a tolerância da TAG e o número à direita é a média da bobina inteira.',
+    read: 'A linha é a média na largura, e o eixo é o comprimento da bobina. A banda é a tolerância da TAG, e a escala é a dela — não a dos dados —, para duas bobinas se compararem. Um vão sem série corta a linha em vez de atravessá-lo.',
     click: 'Nada aqui é clicável: é leitura.',
   },
 

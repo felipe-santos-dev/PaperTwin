@@ -1,9 +1,15 @@
 /**
- * Marcadores de evento da linha do tempo: quebra, gramatura, alarme, setpoint e
- * bobina. Cada tipo tem uma forma, para dar para distinguir mesmo sem cor:
- * quadrado vermelho, triângulo, losango âmbar, círculo vazado, quadrado rosa.
+ * Marcadores de evento da linha do tempo: quebra, gramatura, alarme, setpoint,
+ * bobina e ronda. Cada tipo tem uma forma, para dar para distinguir mesmo sem
+ * cor: quadrado vermelho, triângulo, losango âmbar, círculo vazado, quadrado
+ * rosa, cruz cinza.
+ *
+ * A ronda entrou na fase 3, com o registro de eventos do Turno: os chips de
+ * filtro dele são alarme, bobina, ronda, setpoint e quebra, e uma ronda que
+ * aparecesse na tabela sem aparecer na linha do tempo seriam duas listas de
+ * eventos do mesmo turno, cada uma com o seu próprio recorte.
  */
-export type EventKind = 'quebra' | 'gramatura' | 'alarme' | 'setpoint' | 'bobina';
+export type EventKind = 'quebra' | 'gramatura' | 'alarme' | 'setpoint' | 'bobina' | 'ronda';
 
 export const EVENT_LABEL: Readonly<Record<EventKind, string>> = {
   quebra: 'Quebra',
@@ -11,6 +17,7 @@ export const EVENT_LABEL: Readonly<Record<EventKind, string>> = {
   alarme: 'Alarme',
   setpoint: 'Setpoint',
   bobina: 'Bobina',
+  ronda: 'Ronda',
 };
 
 /** O símbolo do evento, em SVG, num quadro de 10 × 10. */
@@ -35,6 +42,9 @@ export function EventGlyph({
       ) : null}
       {kind === 'bobina' ? (
         <rect x={1} y={1} width={8} height={8} fill="var(--color-spec-out)" />
+      ) : null}
+      {kind === 'ronda' ? (
+        <path d="M5 0.5 V9.5 M0.5 5 H9.5" stroke="var(--color-fg-3)" strokeWidth={1.6} />
       ) : null}
     </svg>
   );

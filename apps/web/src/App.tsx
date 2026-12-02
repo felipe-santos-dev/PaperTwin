@@ -236,6 +236,7 @@ export function App() {
           openBearing={openBearing}
           openReel={openReel}
           area={area}
+          setArea={setArea}
           note={note}
           setNote={setNote}
           openNote={openNote}
@@ -266,6 +267,7 @@ interface ScreenProps {
   readonly openBearing: (assetTag: string) => void;
   readonly openReel: (number: number) => void;
   readonly area: string | null;
+  readonly setArea: (value: string) => void;
   readonly note: string | null;
   readonly setNote: (value: string | null) => void;
   readonly openNote: (number: string) => void;
@@ -303,6 +305,7 @@ function Screen(props: ScreenProps) {
         <ProcessoScreen
           gateway={props.gateway}
           area={props.area}
+          onSelectArea={props.setArea}
           tag={props.tag}
           onSelectTag={props.setTag}
           onOpenBearing={props.openBearing}

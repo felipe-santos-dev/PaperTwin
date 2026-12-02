@@ -7,12 +7,28 @@ import { PRIORITY_COLOR, type DesignPriority } from './priority';
 import { RangeBar } from './RangeBar';
 
 /**
- * Linha de instrumento: nome e TAG, barra de faixa, PV, SP, modo e a última hora.
+ * Linha de instrumento: a variável, a barra de faixa, o PV e a última hora.
  *
  * É o átomo da tela de Processo. As colunas são fixas para o olho correr a
  * coluna de PV de cima a baixo sem procurar onde o número está. Fora da faixa,
  * a linha inteira ganha um fundo tênue e o PV assume a cor da prioridade — o
  * resto continua cinza.
+ *
+ * ## Quatro colunas, e por que eram seis
+ *
+ * A fase 3 juntou o que eram seis colunas — variável, faixa, PV, SP, malha e
+ * última hora — nas quatro do layout novo. O que saiu não foi informação, foi
+ * repetição:
+ *
+ * - **o SP** já está na barra, como o triângulo que a legenda do painel
+ *   explica. Em número ele aparecia duas vezes na mesma linha, e a coluna de
+ *   60 px que ele ocupava era justamente a que faltava ao nome da variável — a
+ *   regra do layout novo é "nomes de variável sempre inteiros; quando não
+ *   cabem, a coluna sai, não o nome". O valor continua legível no `aria-label`
+ *   da barra e no painel de alteração de setpoint, que é onde alguém o usa.
+ * - **o modo** virou a terceira linha da primeira coluna, ao lado da TAG. Ele é
+ *   uma propriedade da variável ("isto é malha"), não uma medição, e lido junto
+ *   com a TAG ele diz o que dizia em 46 px de coluna própria.
  */
 export interface InstrumentRowProps {
   readonly name: string;
@@ -22,6 +38,7 @@ export interface InstrumentRowProps {
   /** O PV já formatado; a linha não decide casas decimais. */
   readonly pvText: string;
   readonly sp: number | null;
+  /** O SP já formatado, para o rótulo acessível da barra. */
   readonly spText: string;
   readonly mode: string | null;
   readonly limits: {
@@ -47,21 +64,21 @@ export interface InstrumentRowProps {
 /**
  * Colunas da linha; o cabeçalho da tabela usa as mesmas.
  *
- * ## Por que há duas versões
+ * Com quatro colunas a tabela deixou de brigar por largura: em 1280 px ela tem
+ * 653 px, e as mínimas aqui somam 110 + 120 + 76 + 84 = 390, mais três
+ * espaçamentos de 8 px. Sobra para o nome da variável crescer, que é o que o
+ * arranjo de seis colunas não tinha.
  *
- * As larguras mínimas do arranjo largo somam 654 px, e os cinco espaçamentos de
- * 16 px levam o total a 734. Na tela de Processo em 1280 px a tabela tem 653 px:
- * faltavam 81, e a grade não tinha de onde tirá-los — então as duas últimas
- * colunas, "Malha" e "Última 1 h", saíam cortadas pela borda do painel.
+ * ## A coluna do PV pede o que precisa
  *
- * O arranjo estreito soma 536 px com os espaçamentos, e cabe com folga. Ele
- * aperta o nome da variável (que tem reticências e `title`) e o minigráfico, que
- * é uma silhueta: 84 px continuam contando a mesma história que 120.
- *
- * De `largo` para cima nada muda — são exatamente as medidas de antes.
+ * Ela era 76 px fixos, e 76 px não cabem "43,69 kPa abs": a conferência das
+ * capturas achou o número cortado em 93 px pedidos contra 76 — e cortado em
+ * silêncio, porque a célula tem `overflow-hidden` e nenhuma reticência. Com
+ * `minmax(76px, auto)` ela continua com o mesmo piso e cresce até o maior PV
+ * da tabela; quem cede é o nome da variável, que tem reticências e `title`.
  */
 export const INSTRUMENT_GRID =
-  'grid grid-cols-[minmax(110px,170px)_minmax(120px,1fr)_76px_60px_46px_minmax(84px,0.75fr)] items-center gap-x-2 largo:grid-cols-[minmax(150px,190px)_minmax(160px,1fr)_96px_72px_56px_minmax(120px,0.75fr)] largo:gap-x-4';
+  'grid grid-cols-[minmax(130px,1fr)_minmax(120px,1.1fr)_minmax(76px,auto)_minmax(84px,0.7fr)] items-center gap-x-2 largo:grid-cols-[minmax(190px,1fr)_minmax(160px,1.1fr)_minmax(96px,auto)_minmax(120px,0.7fr)] largo:gap-x-4';
 
 export function InstrumentRow({
   name,
@@ -98,8 +115,9 @@ export function InstrumentRow({
         <div className="truncate text-[13px] text-fg" title={name}>
           {name}
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5">
+        <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
           <Tag>{tag}</Tag>
+          {mode ? <ModeChip mode={mode} /> : null}
           {priority ? <PriorityBadge priority={priority} /> : null}
           {badge}
         </div>
@@ -116,19 +134,21 @@ export function InstrumentRow({
           pv={pv}
           sp={sp}
           priority={priority}
-          label={`${name}: faixa`}
+          /*
+            O rótulo carrega o PV e o SP por extenso.
+
+            A barra é a única coisa na linha que mostra o SP, e ela o mostra como
+            um triângulo. Para quem usa leitor de tela — e para um teste que
+            cobra que a API devolveu setpoint — o triângulo não existe; o rótulo
+            é onde o número fica dito.
+          */
+          label={`${name}: faixa, PV ${pvText}${sp === null ? '' : `, SP ${spText}`} ${unit}`}
         />
       </div>
       <div role="cell" className="min-w-0 overflow-hidden text-right whitespace-nowrap">
         <Num unit={unit} className="text-[16px]" unitClassName="">
           <span style={{ color }}>{pvText}</span>
         </Num>
-      </div>
-      <div role="cell" className="min-w-0 truncate text-right font-mono text-[12px] text-fg-2">
-        {spText}
-      </div>
-      <div role="cell">
-        <ModeChip mode={mode} />
       </div>
       <div role="cell" className="min-w-0">
         <Sparkline

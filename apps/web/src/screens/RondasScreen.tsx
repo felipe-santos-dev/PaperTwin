@@ -8,7 +8,10 @@ import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { areaOfAsset, PROCESS_AREAS } from '../ui/sections';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
+import { Seg } from '../ui/Seg';
 import { useResource } from '../ui/useResource';
+import { CampoOnline } from './rondas/CampoOnline';
 import { bearingShort } from './turno/Support';
 import {
   deltaOf,
@@ -116,6 +119,11 @@ function RoundsView({
     <>
       <PageHeader
         title={`Ronda ${String(number)}`}
+        index={[
+          { id: 'r-ronda', label: 'Ronda' },
+          { id: 'r-div', label: 'Campo × online' },
+          { id: 'r-hist', label: 'Rondas do turno' },
+        ]}
         context={
           <>
             {round.inspector} · início às <span className="font-mono">{hhmm(round.startedAt)}</span>{' '}
@@ -124,158 +132,210 @@ function RoundsView({
             achado
           </>
         }
-      />
-      <div className="grid min-h-[760px] grid-cols-[minmax(0,1180fr)_minmax(0,636fr)] gap-4">
-        <Panel
-          help="rondas.roteiro"
-          title={
-            <span className="text-[16px]">
-              Ronda {number} · {hhmm(round.startedAt)}
-            </span>
-          }
-          label="Roteiro da ronda"
-          // inspetor, pontos e achados subiram para o cabeçalho da tela
-          context={round.finishedAt ? `concluída ${hhmm(round.finishedAt)}` : 'em andamento'}
-          aside={
-            <span className="flex items-center gap-3 text-fg-2">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-fg-3" />
-                feito
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full bg-spec-out" />
-                com achado
-              </span>
-            </span>
-          }
-          bodyClassName="flex min-h-0 flex-col"
-        >
-          <ol
-            aria-label="Pontos da ronda"
-            className="relative mb-4 flex items-start justify-between"
-          >
-            <span
-              aria-hidden="true"
-              className="absolute top-3.5 right-4 left-4 h-px bg-line-strong"
-            />
-            {round.points.map((p, index) => {
-              const achado = stateOfPoint(p) === 'achado';
-              const active = index === pointIndex;
-              return (
-                <li key={p.assetTag} className="relative flex flex-col items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label={`Ponto ${String(index + 1)}: ${bearingShort(p.assetTag)}${achado ? ' (achado)' : ''}`}
-                    aria-pressed={active}
-                    onClick={() => {
-                      setPointIndex(index);
-                    }}
-                    className={`flex size-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
-                      achado ? 'bg-spec-out text-[#1a0a14]' : 'bg-band text-fg'
-                    } ${active ? 'outline-2 outline-offset-2 outline-action' : ''}`}
-                  >
-                    {String(index + 1).padStart(2, '0')}
-                  </button>
-                  <span className="text-[10px] text-fg-3">{areaShort(p.assetTag)}</span>
-                </li>
-              );
-            })}
-          </ol>
-          <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-4 gap-3">
-            {round.points.map((p, index) => (
-              <li key={p.assetTag}>
-                <PointCard
-                  point={p}
-                  index={index}
-                  active={index === pointIndex}
-                  onClick={() => {
-                    setPointIndex(index);
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </Panel>
+        /*
+          A troca de ronda subiu para o cabeçalho da tela.
 
-        <div className="flex min-h-0 flex-col gap-4">
-          {point ? (
-            <PointDetail
-              round={round}
-              point={point}
-              index={pointIndex}
-              note={noteOf(round, point, notes)}
-              onOpenBearing={onOpenBearing}
-              onOpenTrend={onOpenTrend}
-              onOpenNote={onOpenNote}
+          Ela morava na lista "Rondas do turno", no fim da coluna da direita, e
+          era o único jeito de trocar: quem queria a ronda das 12:00 rolava até
+          o pé da página. No protótipo ela é um segmentado ao lado do título,
+          com as horas — a mesma escolha, no lugar onde se escolhe o recorte das
+          outras telas. A lista continua embaixo, e continua trocando também.
+        */
+        actions={
+          list.length > 1 ? (
+            <Seg
+              label="Ronda do turno"
+              value={round.id}
+              onChange={(id) => {
+                setRoundId(id);
+                setPointIndex(0);
+              }}
+              options={list.map((item) => ({ value: item.id, label: hhmm(item.startedAt) }))}
             />
-          ) : null}
+          ) : null
+        }
+      />
+      <PageSection id="r-ronda">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,440px)] items-start gap-4">
           <Panel
-            help="rondas.lista"
+            help="rondas.roteiro"
             title={
-              shiftLetter && ofShift.length > 0
-                ? `Rondas do turno ${shiftLetter}`
-                : 'Rondas recentes'
+              <span className="text-[16px]">
+                Ronda {number} · {hhmm(round.startedAt)}
+              </span>
             }
-            className="shrink-0"
+            label="Roteiro da ronda"
+            // inspetor, pontos e achados subiram para o cabeçalho da tela
+            context={round.finishedAt ? `concluída ${hhmm(round.finishedAt)}` : 'em andamento'}
+            aside={
+              <span className="flex items-center gap-3 text-fg-2">
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-fg-3" />
+                  feito
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-spec-out" />
+                  com achado
+                </span>
+              </span>
+            }
+            bodyClassName="flex min-h-0 flex-col"
           >
-            <ul>
-              {list.map((item, i) => {
-                const marks = item.points.map(stateOfPoint);
-                const count = marks.filter((m) => m === 'achado').length;
-                const withNote = item.points.filter(
-                  (p) => stateOfPoint(p) === 'achado' && noteOf(item, p, notes),
-                ).length;
+            <ol
+              aria-label="Pontos da ronda"
+              className="relative mb-4 flex items-start justify-between"
+            >
+              <span
+                aria-hidden="true"
+                className="absolute top-3.5 right-4 left-4 h-px bg-line-strong"
+              />
+              {round.points.map((p, index) => {
+                const achado = stateOfPoint(p) === 'achado';
+                const active = index === pointIndex;
                 return (
-                  <li key={item.id}>
+                  <li key={p.assetTag} className="relative flex flex-col items-center gap-1">
                     <button
                       type="button"
-                      aria-pressed={item.id === round.id}
+                      aria-label={`Ponto ${String(index + 1)}: ${bearingShort(p.assetTag)}${achado ? ' (achado)' : ''}`}
+                      aria-pressed={active}
                       onClick={() => {
-                        setRoundId(item.id);
-                        setPointIndex(0);
+                        setPointIndex(index);
                       }}
-                      className={`grid w-full grid-cols-[110px_minmax(0,1fr)_130px] items-center gap-4 border-t border-line px-1 py-3 text-left ${
-                        item.id === round.id ? 'bg-hover' : 'hover:bg-hover'
-                      }`}
+                      className={`flex size-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold ${
+                        achado ? 'bg-spec-out text-[#1a0a14]' : 'bg-band text-fg'
+                      } ${active ? 'outline-2 outline-offset-2 outline-action' : ''}`}
                     >
-                      <span>
-                        <span className="block text-[13px]">Ronda {list.length - i}</span>
-                        <span className="font-mono text-[10px] text-fg-3">
-                          {hhmm(item.startedAt)}–{item.finishedAt ? hhmm(item.finishedAt) : 'agora'}
-                        </span>
-                      </span>
-                      <span className="flex gap-1">
-                        {marks.map((m, k) => (
-                          <span
-                            key={k}
-                            className={`h-3 w-4 ${m === 'achado' ? 'bg-spec-out' : 'bg-band'}`}
-                          />
-                        ))}
-                      </span>
-                      <span className="text-right text-[11px] text-fg-2">
-                        <span className="block text-[12px] text-fg">
-                          {item.finishedAt ? 'concluída' : 'em andamento'}
-                        </span>
-                        {count === 0
-                          ? 'sem achados'
-                          : `${String(count)} achado${count > 1 ? 's' : ''} · ${count - withNote > 0 ? `${String(count - withNote)} sem nota` : 'com nota'}`}
-                      </span>
+                      {String(index + 1).padStart(2, '0')}
                     </button>
+                    <span className="text-center text-[10px] leading-tight text-balance text-fg-3">
+                      {areaLabel(p.assetTag)}
+                    </span>
                   </li>
                 );
               })}
+            </ol>
+            <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-4 gap-3">
+              {round.points.map((p, index) => (
+                <li key={p.assetTag}>
+                  <PointCard
+                    point={p}
+                    index={index}
+                    active={index === pointIndex}
+                    onClick={() => {
+                      setPointIndex(index);
+                    }}
+                  />
+                </li>
+              ))}
             </ul>
           </Panel>
+
+          {/* o detalhe acompanha a rolagem, como no Processo e nos Mancais */}
+          <div className="sticky top-0 flex min-h-0 flex-col gap-4">
+            {point ? (
+              <PointDetail
+                round={round}
+                point={point}
+                index={pointIndex}
+                note={noteOf(round, point, notes)}
+                onOpenBearing={onOpenBearing}
+                onOpenTrend={onOpenTrend}
+                onOpenNote={onOpenNote}
+              />
+            ) : null}
+          </div>
         </div>
-      </div>
+      </PageSection>
+
+      <PageSection id="r-div">
+        <SectionTitle
+          title="Campo × online por ponto"
+          hint="faixa cinza = diferença esperada (−3 ± 2 °C)"
+        />
+        <CampoOnline round={round} />
+      </PageSection>
+
+      <PageSection id="r-hist">
+        <SectionTitle
+          title={
+            shiftLetter && ofShift.length > 0 ? `Rondas do turno ${shiftLetter}` : 'Rondas recentes'
+          }
+          hint="clique para abrir a ronda"
+        />
+        {/*
+            O nome da seção está no `SectionTitle` acima; o título do painel diz
+            o que as colunas mostram, que é o que faltava saber aqui.
+          */}
+        <Panel help="rondas.lista" title="Pontos e achados" className="shrink-0">
+          <ul>
+            {list.map((item, i) => {
+              const marks = item.points.map(stateOfPoint);
+              const count = marks.filter((m) => m === 'achado').length;
+              const withNote = item.points.filter(
+                (p) => stateOfPoint(p) === 'achado' && noteOf(item, p, notes),
+              ).length;
+              return (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    aria-pressed={item.id === round.id}
+                    onClick={() => {
+                      setRoundId(item.id);
+                      setPointIndex(0);
+                    }}
+                    className={`grid w-full grid-cols-[110px_minmax(0,1fr)_130px] items-center gap-4 border-t border-line px-1 py-3 text-left ${
+                      item.id === round.id ? 'bg-hover' : 'hover:bg-hover'
+                    }`}
+                  >
+                    <span>
+                      <span className="block text-[13px]">Ronda {list.length - i}</span>
+                      <span className="font-mono text-[10px] text-fg-3">
+                        {hhmm(item.startedAt)}–{item.finishedAt ? hhmm(item.finishedAt) : 'agora'}
+                      </span>
+                    </span>
+                    <span className="flex gap-1">
+                      {marks.map((m, k) => (
+                        <span
+                          key={k}
+                          className={`h-3 w-4 ${m === 'achado' ? 'bg-spec-out' : 'bg-band'}`}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-right text-[11px] text-fg-2">
+                      <span className="block text-[12px] text-fg">
+                        {item.finishedAt ? 'concluída' : 'em andamento'}
+                      </span>
+                      {count === 0
+                        ? 'sem achados'
+                        : `${String(count)} achado${count > 1 ? 's' : ''} · ${count - withNote > 0 ? `${String(count - withNote)} sem nota` : 'com nota'}`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      </PageSection>
     </>
   );
 }
 
-function areaShort(assetTag: string): string {
+/*
+  O nome da área sai inteiro, e quebra linha se precisar.
+
+  Isto cortava em quatro letras mais um ponto, e a 1.280 px as seis etapas
+  liam "Pré-." e "Pós-." — que não é abreviação, é a palavra partida no meio,
+  o que a revisão da Fase 3 proibiu. Pior: "Pré-." e "Pós-." só se distinguem
+  por uma letra, e a linha do tempo existe justamente para dizer por onde a
+  ronda passou.
+
+  A 10 px, "Pré-secagem" ocupa ~60 px e a etapa mais larga, "Preparo e
+  refino", ~85 px; a 1.280 px cada uma das seis tem ~93 px. Cabe, e no que
+  não couber a legenda quebra em duas linhas, com as palavras inteiras.
+*/
+function areaLabel(assetTag: string): string {
   const area = areaOfAsset(assetTag);
-  const label = PROCESS_AREAS.find((a) => a.id === area)?.label ?? '—';
-  return label.length > 6 ? `${label.slice(0, 4)}.` : label;
+  return PROCESS_AREAS.find((a) => a.id === area)?.label ?? '—';
 }
 
 function PointCard({

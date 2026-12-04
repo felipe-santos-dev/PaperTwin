@@ -17,9 +17,11 @@ import { num } from '../ui/format';
 import { PageHeader } from '../ui/PageHeader';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
 import { useResource } from '../ui/useResource';
 import { BearingDetail } from './mancais/BearingDetail';
 import { rank, TEMP_LIMITS, visible, zoneOf, type BearingRow } from './mancais/derive';
+import { Dispersao } from './mancais/Dispersao';
 import { MachinePanel } from './mancais/MachinePanel';
 import { Sugestao } from './mancais/Sugestao';
 
@@ -42,6 +44,8 @@ export interface MancaisScreenProps {
   readonly onOpenTag: (tag: string) => void;
   /** Abre a nota na tela de Notas. */
   readonly onOpenNote: (number: string) => void;
+  /** Mostra o mancal na cena da tela de Máquina. */
+  readonly onOpenMachine: (assetTag: string) => void;
 }
 
 const DRYER_LIMITS = isoLimitsOf(DRYER_BEARING_ISO);
@@ -53,6 +57,7 @@ export function MancaisScreen({
   onSelect,
   onOpenTag,
   onOpenNote,
+  onOpenMachine,
 }: MancaisScreenProps) {
   const data = useResource(
     useCallback(
@@ -137,6 +142,11 @@ export function MancaisScreen({
           <>
             <PageHeader
               title="Mancais"
+              index={[
+                { id: 'm-lista', label: 'Lista' },
+                { id: 'm-mapa', label: 'Mapa 2D' },
+                { id: 'm-disp', label: 'Vibração × temperatura' },
+              ]}
               context={
                 <>
                   <b className="font-mono font-semibold text-fg">{rows.length}</b> mancais ·{' '}
@@ -152,64 +162,98 @@ export function MancaisScreen({
                 </>
               }
             />
-            <div className="grid min-h-[760px] grid-cols-[minmax(0,1100fr)_minmax(0,716fr)] gap-4">
-              <Ranking
-                gateway={gateway}
-                rows={rows}
-                selected={current?.assetTag ?? null}
-                onSelect={onSelect}
-              />
-              {/*
-              Com o cartão, a coluna rola sozinha em vez de espremer o mapa.
+            {/*
+              Lista e detalhe em cima; mapa e dispersão são seções da página.
 
-              Três painéis numa coluna que cabia em dois: ou o mapa 2D encolhe
-              até não mostrar mais a máquina, ou a página inteira rola. A
-              terceira saída é a que a tela de Processo já usa — a coluna rola,
-              a moldura fica parada — e é a única em que o mapa continua
-              legível nas duas larguras.
+              Os três painéis dividiam a coluna da direita, e aí ou o mapa 2D
+              encolhia até não mostrar mais a máquina, ou a coluna rolava por
+              dentro — que é o que o layout novo não quer. Na Fase 4 o mapa e a
+              dispersão desceram para seções de largura inteira, como o
+              protótipo (`#m-mapa`, `#m-disp`): em cima fica o par lista +
+              detalhe, e é a página que rola até o resto.
             */}
-              <div className="flex min-w-0 flex-col gap-4">
-                {current ? (
-                  <BearingDetail
-                    key={current.assetTag}
-                    gateway={gateway}
-                    row={current}
-                    rounds={rounds}
-                    notes={notes}
-                    className="h-[470px] shrink-0"
-                  />
-                ) : null}
-                {sugestão ? (
-                  <Sugestao
-                    key={sugestão.id}
-                    gateway={gateway}
-                    suggestion={sugestão}
-                    onOpenTag={onOpenTag}
-                    onOpenNote={onOpenNote}
-                    onDecided={data.reload}
-                    className="shrink-0"
-                  />
-                ) : null}
-                <MachinePanel
+            <PageSection id="m-lista">
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4">
+                <Ranking
+                  gateway={gateway}
                   rows={rows}
                   selected={current?.assetTag ?? null}
                   onSelect={onSelect}
-                  zones={zones}
-                  /*
-                  Altura definida nos dois casos, e nao `flex-1`.
-
-                  `flex-1` numa coluna que a janela media funcionava; numa
-                  coluna de altura livre, nao: o painel pede a altura do
-                  conteudo, o conteudo e uma cena que mede a altura do painel, e
-                  os dois se empurram. Medido: o canvas da cena chegou a
-                  **5.072 px** de altura, com a pagina rolando 2.820 px e os
-                  mancais todos fora da janela. Com altura definida o laco nao
-                  existe, e e a pagina que rola.
-                */
-                  className={sugestão ? 'h-[340px] shrink-0' : 'h-[430px] shrink-0'}
                 />
+                {/*
+                  O detalhe acompanha a rolagem, como no Processo: a lista tem
+                  98 linhas, e quem rola até a nonagésima perde de vista o
+                  gráfico do mancal que escolheu.
+                */}
+                <div className="sticky top-0 flex min-w-0 flex-col gap-4">
+                  {current ? (
+                    <BearingDetail
+                      key={current.assetTag}
+                      gateway={gateway}
+                      row={current}
+                      rounds={rounds}
+                      notes={notes}
+                      onOpenNote={onOpenNote}
+                      onOpenMachine={onOpenMachine}
+                      className="shrink-0"
+                    />
+                  ) : null}
+                  {sugestão ? (
+                    <Sugestao
+                      key={sugestão.id}
+                      gateway={gateway}
+                      suggestion={sugestão}
+                      onOpenTag={onOpenTag}
+                      onOpenNote={onOpenNote}
+                      onDecided={data.reload}
+                      className="shrink-0"
+                    />
+                  ) : null}
+                </div>
               </div>
-            </div>
+            </PageSection>
+
+            <PageSection id="m-mapa">
+              <SectionTitle
+                title="Mapa 2D dos mancais"
+                hint="36 cilindros secadores · lado comando em cima, acionamento embaixo · clique num ponto"
+              />
+              {/*
+                Piso de altura, e não altura fixa — nem `flex-1`.
+
+                `flex-1` não serve: o painel pediria a altura do conteúdo, o
+                conteúdo é uma cena que mede a altura do painel, e os dois se
+                empurram. Medido antes: o canvas chegou a **5.072 px**, com a
+                página rolando 2.820 px e os mancais todos fora da janela.
+
+                A altura fixa de 320 px também não servia, e foi o que a Fase 4
+                quebrou: o mapa é uma vista lateral, e a altura dela sai da
+                largura. A 1.920 px o painel tem 1.767 px de largura e o desenho
+                pede 353 px de altura — os 250 px que sobravam do cabeçalho
+                cortavam o lado do acionamento. A 1.280 px o mesmo desenho pede
+                250 px e caberia; era um defeito que só aparecia na tela larga.
+
+                Com piso, a altura do painel é a natural do desenho (que a 1.920
+                px dá os 353 px), e o piso garante o mínimo na tela estreita. O
+                mapa não oscila: ele achata o exagero vertical até o limite de
+                1,5× e a caixa medida vira exatamente a altura que ele pediu.
+              */}
+              <MachinePanel
+                rows={rows}
+                selected={current?.assetTag ?? null}
+                onSelect={onSelect}
+                zones={zones}
+                className="min-h-[320px]"
+              />
+            </PageSection>
+
+            <PageSection id="m-disp">
+              <SectionTitle
+                title="Vibração × temperatura"
+                hint="quem está quente e vibrando ao mesmo tempo fica no canto de cima à direita"
+              />
+              <Dispersao rows={rows} selected={current?.assetTag ?? null} onSelect={onSelect} />
+            </PageSection>
           </>
         );
       }}
@@ -217,8 +261,19 @@ export function MancaisScreen({
   );
 }
 
+/**
+ * A grade da lista, larga ou estreita conforme a largura **do painel**.
+ *
+ * A versão larga pede 736 px (656 px de colunas mais os cinco vãos de 16 px), e
+ * quem decide se eles existem é o painel, não a janela: com o detalhe ao lado, a
+ * lista fica com pouco mais de metade da tela. Enquanto isto era `largo:`
+ * (1.440 px de janela), a 1.440×900 a grade larga entrava num painel de 664 px
+ * e empurrava a última coluna — a miniatura da vibração — 98 px para fora da
+ * borda. A consulta de contêiner (`@min-[760px]:`, com o `@container` no corpo
+ * do painel) mede o lugar certo, e o mesmo valor vale em qualquer janela.
+ */
 const GRID =
-  'grid grid-cols-[minmax(108px,180px)_minmax(130px,1fr)_72px_minmax(72px,130px)_40px_minmax(76px,160px)] items-center gap-x-2 largo:grid-cols-[minmax(150px,200px)_minmax(180px,1fr)_88px_minmax(90px,150px)_48px_minmax(100px,180px)] largo:gap-x-4';
+  'grid grid-cols-[minmax(108px,180px)_minmax(130px,1fr)_72px_minmax(72px,130px)_40px_minmax(76px,160px)] items-center gap-x-2 @min-[760px]:grid-cols-[minmax(150px,200px)_minmax(180px,1fr)_88px_minmax(90px,150px)_48px_minmax(100px,180px)] @min-[760px]:gap-x-4';
 
 function Ranking({
   gateway,
@@ -250,7 +305,7 @@ function Ranking({
       */
       context="velocidade RMS 10–1.000 Hz"
 
-      bodyClassName="flex min-h-0 flex-col"
+      bodyClassName="@container flex min-h-0 flex-col"
     >
       <div
         role="table"
@@ -259,14 +314,32 @@ function Ranking({
       >
         <div role="row" className={`${GRID} border-b border-line pb-1.5 text-[11px] text-fg-3`}>
           <span role="columnheader">Mancal</span>
-          <span role="columnheader" className="truncate">
-            ISO 20816-3 · zonas A B C D
+          {/*
+            O qualificador some; a palavra nunca se parte.
+
+            Estes dois cabeçalhos tinham `truncate`, e a 1.280 px a coluna é
+            estreita o bastante para o corte aparecer: "zonas A …" e
+            "temperatura…". Cortar é o que a revisão da Fase 3 proibiu, e num
+            rótulo cortado o que se perde é justamente a parte que explica (até
+            que zona vai a escala, qual é o limite).
+
+            Então o que é dispensável sai inteiro em vez de ser cortado pela
+            metade: abaixo de 760 px de **painel** ficam só "ISO 20816-3" e
+            "temperatura", e a régua é o mesmo `@container` que decide se a
+            lista e o detalhe ficam lado a lado — o painel, não a janela.
+          */}
+          <span role="columnheader">
+            ISO 20816-3<span className="hidden @min-[760px]:inline"> · zonas A B C D</span>
           </span>
           <span role="columnheader" className="text-right">
             vibração
           </span>
-          <span role="columnheader" className="truncate">
-            temperatura · {TEMP_LIMITS.attention} / {TEMP_LIMITS.alarm} °C
+          <span role="columnheader">
+            temperatura
+            <span className="hidden @min-[760px]:inline">
+              {' '}
+              · {TEMP_LIMITS.attention} / {TEMP_LIMITS.alarm} °C
+            </span>
           </span>
           <span role="columnheader" />
           <span role="columnheader">janela da API</span>
@@ -342,7 +415,8 @@ function Row({
       }`}
     >
       <div role="cell" className="min-w-0">
-        <div className="truncate text-[13px]" title={row.label}>
+        {/* o nome do mancal sai inteiro, em duas linhas quando não cabe */}
+        <div className="text-[13px] leading-tight break-words" title={row.label}>
           {row.label.replace(/^Mancal (LA|LC) · /, '')}
         </div>
         <div className="font-mono text-[10px] text-fg-3">

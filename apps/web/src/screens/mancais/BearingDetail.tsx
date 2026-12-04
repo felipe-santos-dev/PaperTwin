@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import {
   estimateRemainingLife,
   type IsoLimits,
+  type IsoZone,
   type MaintenanceNote,
   type Round,
 } from '@mp1/shared';
@@ -31,12 +32,16 @@ export function BearingDetail({
   row,
   rounds,
   notes,
+  onOpenNote,
+  onOpenMachine,
   className = '',
 }: {
   readonly gateway: DataGateway;
   readonly row: BearingRow;
   readonly rounds: readonly Round[];
   readonly notes: readonly MaintenanceNote[];
+  readonly onOpenNote: (number: string) => void;
+  readonly onOpenMachine: (assetTag: string) => void;
   readonly className?: string;
 }) {
   const series = useResource(
@@ -80,27 +85,48 @@ export function BearingDetail({
                 });
           return (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              {/*
+                Três números, e o primeiro é o de agora.
+
+                O painel abria com dois prazos — "daqui a quantos dias" — e
+                nenhum valor presente: para saber em quanto o mancal está era
+                preciso voltar à linha dele na lista. O protótipo pede três
+                (vibração agora, dias até a zona D, dias até 85 °C), e é a
+                leitura de agora que ancora as outras duas.
+              */}
+              <div className="grid grid-cols-3 gap-3">
+                <Agora
+                  rms={row.rms}
+                  zone={row.zone}
+                  temperature={row.temperature}
+                  cToD={limits.cToD}
+                />
+                {/*
+                  Os rótulos são "até a zona D" e "até 85 °C", e não "próximo
+                  limite de…": com três caixas dividindo a largura do detalhe,
+                  o rótulo longo quebrava em duas linhas e empurrava o número
+                  para fora da caixa. O limite em si vai no detalhe, embaixo.
+                */}
                 <Next
-                  label="próximo limite de vibração"
+                  label="até a zona D"
                   days={life.daysToZoneD}
                   detail={
                     life.daysToZoneD === null
-                      ? 'sem tendência de subida significativa'
+                      ? 'sem subida significativa'
                       : life.daysToZoneD < 0.5
-                        ? `já em zona D (${num(limits.cToD, 1)} mm/s)`
-                        : `zona D (${num(limits.cToD, 1)} mm/s) em ${crossing(life.daysToZoneD) ?? ''}`
+                        ? `já em zona D (${num(limits.cToD, 1)})`
+                        : `${num(limits.cToD, 1)} mm/s em ${crossing(life.daysToZoneD) ?? ''}`
                   }
                 />
                 <Next
-                  label="próximo limite de temperatura"
+                  label={`até ${String(TEMP_LIMITS.attention)} °C`}
                   days={temp.daysToZoneD}
                   detail={
                     temp.daysToZoneD === null
-                      ? 'sem tendência de subida significativa'
+                      ? 'sem subida significativa'
                       : temp.daysToZoneD < 0.5
                         ? `já acima de ${String(TEMP_LIMITS.attention)} °C`
-                        : `${String(TEMP_LIMITS.attention)} °C em ${crossing(temp.daysToZoneD) ?? ''}`
+                        : `em ${crossing(temp.daysToZoneD) ?? ''}`
                   }
                 />
               </div>
@@ -115,6 +141,12 @@ export function BearingDetail({
                 vSlope={life.trendMmSPerDay}
                 tSlope={temp.trendMmSPerDay}
               />
+              <Acoes
+                row={row}
+                notes={notes}
+                onOpenNote={onOpenNote}
+                onOpenMachine={onOpenMachine}
+              />
             </>
           );
         }}
@@ -126,6 +158,114 @@ export function BearingDetail({
 function windowText(from: string, to: string): string {
   const hours = (Date.parse(to) - Date.parse(from)) / 3_600_000;
   return hours >= 48 ? `${String(Math.round(hours / 24))} dias` : `${String(Math.round(hours))} h`;
+}
+
+/**
+ * A leitura de agora, ao lado dos dois prazos.
+ *
+ * A vibração é o número grande, porque é ela que decide a zona ISO; a
+ * temperatura entra na mesma caixa, em corpo menor, porque as duas são a mesma
+ * pergunta ("como está o mancal neste instante") e duas caixas separadas
+ * fariam quatro números numa linha de três.
+ */
+function Agora({
+  rms,
+  zone,
+  temperature,
+  cToD,
+}: {
+  readonly rms: number | null;
+  readonly zone: IsoZone | null;
+  readonly temperature: number | null;
+  readonly cToD: number;
+}) {
+  const cor = zone === 'D' ? 'text-alarm-1' : zone === 'C' ? 'text-alarm-3' : 'text-fg';
+  return (
+    <div className="border border-line bg-base/40 px-3 py-2">
+      <div className="text-[11px] text-fg-3">vibração agora</div>
+      <div className="flex items-baseline gap-2">
+        <span className={`font-mono text-[20px] ${cor}`}>{rms === null ? '—' : num(rms, 2)}</span>
+        <span className="text-[12px] text-fg-2">mm/s</span>
+        {/*
+          A zona fica na linha do número e a temperatura desce.
+
+          As três caixas dividem a largura do detalhe em partes iguais, e nessa
+          largura "zona D · 82 °C" na mesma linha do "5,79 mm/s" saía como
+          "zona D …". A zona é o veredito da vibração e pertence a essa linha; a
+          temperatura é outra medida, e cabe na linha de baixo com a fronteira.
+        */}
+        <span className={`text-[11px] whitespace-nowrap ${cor}`}>
+          {zone ? `zona ${zone}` : 'sem classe'}
+        </span>
+      </div>
+      <div className="mt-0.5 text-[10px] text-fg-3">
+        <span className="font-mono text-fg-2">
+          {temperature === null ? '—' : num(temperature, 0)}
+        </span>{' '}
+        °C · C→D em <span className="font-mono">{num(cToD, 1)}</span> mm/s
+      </div>
+    </div>
+  );
+}
+
+/**
+ * As três saídas do mancal: a nota, a cena e as rondas.
+ *
+ * "Abrir nota" leva à nota que já existe para este mancal, quando existe, e é
+ * só aí que ele é um botão principal — sem nota aberta, quem propõe uma é o
+ * cartão de sugestão logo abaixo, e não este botão. "Ver na máquina" põe a
+ * câmera da tela de Máquina neste mancal; "Histórico de rondas" desce até a
+ * última ronda que passou por ele, que é a informação de campo que a vibração
+ * online não tem.
+ */
+function Acoes({
+  row,
+  notes,
+  onOpenNote,
+  onOpenMachine,
+}: {
+  readonly row: BearingRow;
+  readonly notes: readonly MaintenanceNote[];
+  readonly onOpenNote: (number: string) => void;
+  readonly onOpenMachine: (assetTag: string) => void;
+}) {
+  const nota = notes.find((item) => item.assetTag === row.assetTag && item.status !== 'encerrada');
+  const botao = 'h-7 border px-2.5 text-[12px]';
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <button
+        type="button"
+        disabled={!nota}
+        onClick={() => {
+          if (nota) onOpenNote(nota.number);
+        }}
+        title={nota ? `Abrir a nota ${nota.number}` : 'Este mancal não tem nota aberta'}
+        className={`${botao} ${
+          nota
+            ? 'border-action bg-action/15 text-action hover:bg-action/25'
+            : 'border-line text-fg-3'
+        }`}
+      >
+        {nota ? `Abrir nota ${nota.number}` : 'Sem nota aberta'}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onOpenMachine(row.assetTag);
+        }}
+        className={`${botao} border-line-strong text-fg-2 hover:border-action hover:text-action`}
+      >
+        Ver na máquina
+      </button>
+      <a
+        href="#rondas"
+        className={`${botao} flex items-center border-line-strong text-fg-2 hover:border-action hover:text-action`}
+      >
+        Histórico de rondas
+      </a>
+    </div>
+  );
 }
 
 function Next({

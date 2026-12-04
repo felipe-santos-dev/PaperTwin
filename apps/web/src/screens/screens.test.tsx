@@ -352,7 +352,16 @@ describe('Laboratório', () => {
       render(<LaboratorioScreen gateway={portão()} />);
 
       const jumbos = await screen.findByRole('region', { name: 'Jumbos' });
-      expect(within(jumbos).getByText(/é medido; o resto é/)).toBeInTheDocument();
+      /*
+        O "o resto é ilustrativo" saiu da legenda na revisão da fase 3; o que a
+        lista continua dizendo — qual ensaio é medido — é o que o teste cobra.
+        A TAG vive num `span` dentro da legenda, e o casador de texto padrão só
+        olha os nós de texto diretos do elemento: por isso a frase e a TAG são
+        cobradas em duas asserções, e não numa expressão sobre as duas.
+      */
+      const legenda = within(jumbos).getByText(/é medido/);
+      expect(legenda).toBeInTheDocument();
+      expect(legenda).toHaveTextContent('LAB-1206 é medido');
       expect(within(jumbos).getByText('LAB-1206')).toBeInTheDocument();
     });
 
@@ -487,6 +496,7 @@ describe('Mancais', () => {
     onSelect: vi.fn(),
     onOpenTag: vi.fn(),
     onOpenNote: vi.fn(),
+    onOpenMachine: vi.fn(),
   });
 
   it('explica o vazio sem carregar a cena', async () => {

@@ -32,17 +32,17 @@ async function soComAsTres(page: Page): Promise<void> {
   /**
    * Esvazia o que a tela escolheu sozinha, menos o que já serve.
    *
-   * Um por vez, relendo a lista a cada volta: o clique redesenha o cabeçalho, e
-   * um instantâneo dos botões feito antes do primeiro clique já está velho no
-   * segundo.
+   * Um por vez, relendo a lista a cada volta: o clique redesenha a linha das
+   * TAGs, e um instantâneo dos botões feito antes do primeiro clique já está
+   * velho no segundo.
    *
-   * O clique é **despachado**, e não encenado. Tirar uma TAG faz a régua medir
-   * de novo e o cabeçalho inteiro se redesenhar, então o botão que o Playwright
-   * acabou de resolver some do DOM no meio da checagem de estabilidade — o
-   * teste ficava preso em "element was detached, retrying" até o tempo acabar.
-   * Aqui isto é **preparo**, não a asserção: o que se quer é chegar ao estado,
-   * e quem prova que o chip é clicável de verdade é o teste do "+N". Depois de
-   * cada clique, a volta só segue quando o chip sumiu.
+   * O clique é **despachado**, e não encenado. Tirar uma TAG redesenha a linha
+   * inteira, então o botão que o Playwright acabou de resolver some do DOM no
+   * meio da checagem de estabilidade — o teste ficava preso em "element was
+   * detached, retrying" até o tempo acabar. Aqui isto é **preparo**, não a
+   * asserção: o que se quer é chegar ao estado, e quem prova que o chip é
+   * clicável de verdade é o teste "nenhuma TAG fica escondida". Depois de cada
+   * clique, a volta só segue quando o chip sumiu.
    */
   for (let volta = 0; volta < 6; volta += 1) {
     const rótulos = await tendencia(page)
@@ -56,8 +56,8 @@ async function soComAsTres(page: Page): Promise<void> {
       O clique é disparado no nó, sem esperar por ele.
 
       `dispatchEvent` ainda espera o elemento estar **anexado**, e esse é
-      justamente o instante em que ele não está: tirar uma TAG redesenha o
-      cabeçalho inteiro, e o botão que o Playwright resolveu some entre a
+      justamente o instante em que ele não está: tirar uma TAG redesenha a
+      linha inteira, e o botão que o Playwright resolveu some entre a
       resolução e o disparo. Sozinho o teste ganha a corrida; com a suíte
       inteira disputando a mesma CPU (um processo, cena 3D por software), ele a
       perde de vez em quando — e ficava preso até os 90 s estourarem.
@@ -106,11 +106,20 @@ test('desenha arquivada, autônoma e calculada na leitura', async ({ page }) => 
 });
 
 /**
- * As TAGs escolhidas moram no cabeçalho, com os botões de janela.
+ * As TAGs escolhidas moram na primeira linha do corpo do painel.
  *
- * No corpo elas comiam uma linha inteira da área que é o painel: o gráfico.
- * E no cabeçalho elas têm de caber numa linha só — duas linhas devolveriam ao
- * gráfico metade do que a mudança lhe deu.
+ * Elas já moraram no cabeçalho, e ali o que se cobrava era que **couberam numa
+ * linha só**, com "+N" para o que sobrasse. Com as abas dentro do título (o
+ * ponto 2 da revisão da Fase 3) o cabeçalho ficou com cinco coisas e espaço
+ * para quatro: a 1.440 px a fila tinha 145 px e precisava de 156, e a 1.280 px
+ * tinha 80. A decisão foi seguir o protótipo — a fila desceu para o topo do
+ * corpo, com a largura inteira do painel, e com **todas** as TAGs visíveis.
+ *
+ * O que se cobra aqui é o mesmo de antes, no lugar novo: as TAGs e o "+ TAG"
+ * aparecem, nada transborda, e o que está nos controles bate com o que está
+ * desenhado. O que saiu foi o "+N" — não a afirmação, o mecanismo: com a
+ * largura inteira não há TAG escondida para ele contar. O cabeçalho continua
+ * sendo cobrado de uma linha só, com a janela dentro dele.
  */
 const UMA_LINHA = 32;
 
@@ -118,88 +127,83 @@ for (const [largura, altura] of [
   [1920, 1080],
   [1440, 900],
 ] as const) {
-  test(`em ${String(largura)}, as TAGs e o "+ TAG" cabem na linha do título`, async ({ page }) => {
+  test(`em ${String(largura)}, as TAGs e o "+ TAG" cabem na linha delas`, async ({ page }) => {
     await page.setViewportSize({ width: largura, height: altura });
     await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
     await page.goto('/#processo');
 
+    const linha = tendencia(page).getByRole('group', { name: 'TAGs da tendência' });
+    await expect(linha).toBeVisible({ timeout: 60_000 });
+
+    await expect(linha.getByRole('button', { name: /^Tirar / }).first()).toBeVisible();
+    await expect(linha.getByRole('button', { name: '+ TAG' })).toBeVisible();
+
+    // a janela continua no cabeçalho, que continua de uma linha só
     const cabeçalho = tendencia(page).locator('header');
-    await expect(cabeçalho).toBeVisible({ timeout: 60_000 });
-
-    await expect(cabeçalho.getByRole('button', { name: /^Tirar / }).first()).toBeVisible();
-    await expect(cabeçalho.getByRole('button', { name: '+ TAG' })).toBeVisible();
     await expect(cabeçalho.getByRole('group', { name: 'Janela da tendência' })).toBeVisible();
-
-    const caixa = await cabeçalho.boundingBox();
-    expect(caixa?.height ?? 99, 'o cabeçalho quebrou em duas linhas').toBeLessThanOrEqual(
+    const caixaCabeçalho = await cabeçalho.boundingBox();
+    expect(caixaCabeçalho?.height ?? 99, 'o cabeçalho quebrou em duas linhas').toBeLessThanOrEqual(
       UMA_LINHA,
     );
 
-    // e nada disso vaza para fora do painel
+    // e nada da linha das TAGs vaza para fora do painel
+    const caixa = await linha.boundingBox();
     const painel = await tendencia(page).boundingBox();
     expect(caixa?.width ?? 0).toBeLessThanOrEqual((painel?.width ?? 0) + 1);
+    expect((caixa?.x ?? 0) + (caixa?.width ?? 0)).toBeLessThanOrEqual(
+      (painel?.x ?? 0) + (painel?.width ?? 0) + 1,
+    );
   });
 }
 
 /**
- * O que não cabe vira "+N", e o "+N" abre a lista.
+ * Todas as TAGs aparecem, e a contagem bate com os gráficos.
  *
- * Esconder uma TAG sem dizer que ela existe seria pior do que a segunda linha:
- * o gráfico dela continua desenhado embaixo, e o cabeçalho estaria mentindo
- * sobre o que está na tela.
- */
-test('as TAGs que não cabem viram "+N", e o "+N" abre a lista', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
-  await page.goto('/#processo');
-
-  const cabeçalho = tendencia(page).locator('header');
-  await expect(cabeçalho).toBeVisible({ timeout: 60_000 });
-
-  // os gráficos primeiro: é com eles que a contagem do cabeçalho tem de bater
-  await expect(tendencia(page).locator('svg[aria-label^="Tendência de"]').first()).toBeVisible({
-    timeout: 60_000,
-  });
-
-  const mais = cabeçalho.getByRole('button', { name: /^Mais \d+ TAG/ });
-  await expect(mais).toBeVisible();
-
-  const naLinha = await cabeçalho.getByRole('button', { name: /^Tirar / }).count();
-  await mais.click();
-
-  const lista = page.getByRole('dialog', { name: 'TAGs da tendência' });
-  await expect(lista).toBeVisible();
-  expect(await lista.getByRole('button', { name: /^Tirar / }).count()).toBeGreaterThan(0);
-
-  // a soma bate: o que está na linha mais o que está na lista é o que o gráfico desenha
-  const escondidas = await lista.getByRole('button', { name: /^Tirar / }).count();
-  const gráficos = await tendencia(page).locator('svg[aria-label^="Tendência de"]').count();
-  expect(naLinha + escondidas).toBe(gráficos);
-});
-
-/**
- * Em 1920 cabem todas, e aí o "+N" não deve existir.
+ * Esta é a afirmação que antes era cobrada em duas partes — o que estava na
+ * linha mais o que estava na lista do "+N" — e que agora é cobrada numa só,
+ * porque não há mais lista. Ela é a que importa: se o controle mostrar menos
+ * TAGs do que o painel desenha, o cabeçalho está mentindo sobre o que está na
+ * tela; se mostrar mais, há chip de TAG que não tem gráfico.
  *
- * Um "+0" ou um botão vazio na tela larga seria o sintoma de a conta estar
- * chutando em vez de medir.
+ * E vale nas duas larguras, o que antes não era possível pedir.
  */
-test('em 1920 não sobra "+N": todas cabem', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
-  await page.goto('/#processo');
+for (const [largura, altura] of [
+  [1920, 1080],
+  [1440, 900],
+] as const) {
+  test(`em ${String(largura)}, nenhuma TAG fica escondida`, async ({ page }) => {
+    await page.setViewportSize({ width: largura, height: altura });
+    await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
+    await page.goto('/#processo');
 
-  const cabeçalho = tendencia(page).locator('header');
-  await expect(cabeçalho.getByRole('button', { name: '+ TAG' })).toBeVisible({ timeout: 60_000 });
-  await expect(tendencia(page).locator('svg[aria-label^="Tendência de"]').first()).toBeVisible({
-    timeout: 60_000,
+    // os gráficos primeiro: é com eles que a contagem dos controles tem de bater
+    await expect(tendencia(page).locator('svg[aria-label^="Tendência de"]').first()).toBeVisible({
+      timeout: 60_000,
+    });
+
+    const linha = tendencia(page).getByRole('group', { name: 'TAGs da tendência' });
+    const chips = linha.getByRole('button', { name: /^Tirar / });
+    const gráficos = tendencia(page).locator('svg[aria-label^="Tendência de"]');
+    expect(await chips.count()).toBe(await gráficos.count());
+
+    // nenhum "+N" sobrou de quando a fila morava no cabeçalho
+    await expect(tendencia(page).getByRole('button', { name: /^Mais \d+ TAG/ })).toHaveCount(0);
+
+    // e cada chip está inteiro dentro da linha: nome de TAG não se corta
+    const caixaLinha = await linha.boundingBox();
+    const quantos = await chips.count();
+    for (let i = 0; i < quantos; i += 1) {
+      const caixaChip = await chips.nth(i).boundingBox();
+      expect(caixaChip?.x ?? 0, `o chip ${String(i)} começa antes da linha`).toBeGreaterThanOrEqual(
+        (caixaLinha?.x ?? 0) - 1,
+      );
+      expect(
+        (caixaChip?.x ?? 0) + (caixaChip?.width ?? 0),
+        `o chip ${String(i)} passa do fim da linha`,
+      ).toBeLessThanOrEqual((caixaLinha?.x ?? 0) + (caixaLinha?.width ?? 0) + 1);
+    }
   });
-
-  await expect(cabeçalho.getByRole('button', { name: /^Mais \d+ TAG/ })).toHaveCount(0);
-
-  const naLinha = await cabeçalho.getByRole('button', { name: /^Tirar / }).count();
-  const gráficos = await tendencia(page).locator('svg[aria-label^="Tendência de"]').count();
-  expect(naLinha).toBe(gráficos);
-});
+}
 
 /**
  * O setpoint das malhas chega à tela, e a tabela o diz na barra de faixa.

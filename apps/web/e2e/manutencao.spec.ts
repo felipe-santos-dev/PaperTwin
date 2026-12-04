@@ -118,7 +118,15 @@ test('Notas tem a coluna das sugeridas, e dela se chega ao mancal', async ({ pag
 test('a nota aberta do mancal em zona D pede parada', async ({ page }) => {
   await page.goto('/#notas');
 
-  const coluna = page.getByRole('region', { name: 'Aberta' });
+  /*
+    Correção do lado do teste, e não da tela: `exact`.
+
+    A Fase 4 pôs os indicadores do mês na tela de Notas, e um dos painéis se
+    chama "Notas abertas por semana" — que contém "Aberta" e passou a casar com
+    este seletor, dando dois acertos. As duas verificações abaixo seguem as
+    mesmas; só o seletor ficou preciso, apontando a coluna "Aberta" do quadro.
+  */
+  const coluna = page.getByRole('region', { name: 'Aberta', exact: true });
   await expect(coluna).toBeVisible({ timeout: 60_000 });
   await expect(coluna).toContainText('CS23');
   // os números da frase são em português

@@ -39,7 +39,13 @@ test('a lista de jumbos diz qual ensaio é medido', async ({ page }) => {
   const jumbos = page.getByRole('region', { name: 'Jumbos' });
   await expect(jumbos).toBeVisible({ timeout: 60_000 });
   await expect(jumbos.getByText(/LAB-1206/)).toBeVisible();
-  await expect(jumbos.getByText(/é medido; o resto é ilustrativo/)).toBeVisible();
+  /*
+    A legenda continua dizendo qual ensaio é medido; o "o resto é ilustrativo"
+    saiu a pedido da revisão da fase 3, por repetir o que o selo de cada linha e
+    o rodapé da tela já dizem. O que o teste cobra — que a tela nomeie o ensaio
+    medido — é o mesmo.
+  */
+  await expect(jumbos.getByText(/LAB-1206 é medido/)).toBeVisible();
 });
 
 /**

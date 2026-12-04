@@ -29,10 +29,10 @@ test('a barra abre a busca e a tela escolhida', async ({ page }) => {
  * Duas larguras, e a segunda é a do CI.
  *
  * 1920 é a largura para a qual a tela foi desenhada; 1280 × 720 é o padrão do
- * `Desktop Chrome`, que é o que o CI usa quando o teste não troca a janela. Em
- * 1280 cabe **um** chip no cabeçalho da Tendência e os outros viram "+N" — é a
- * largura em que a promessa da busca (a TAG escolhida fica à vista) é mais
- * fácil de quebrar.
+ * `Desktop Chrome`, que é o que o CI usa quando o teste não troca a janela. É
+ * em 1280 que a promessa da busca — a TAG escolhida fica à vista — é mais fácil
+ * de quebrar, e foi lá que ela quebrou de verdade: enquanto os chips moravam no
+ * cabeçalho, cabia um só e os outros viravam "+N".
  */
 for (const [largura, altura] of [
   [1920, 1080],
@@ -70,36 +70,29 @@ for (const [largura, altura] of [
      * A seção da TAG abre junto, e a TAG entra na tendência.
      *
      * Duas provas, e as duas importam. A primeira é o **gráfico**: é isso que a
-     * busca promete. A segunda é o **chip** no cabeçalho, que é como alguém vê
-     * que a TAG está ali e pode tirá-la.
+     * busca promete. A segunda é o **chip**, que é como alguém vê que a TAG
+     * está ali e pode tirá-la.
      *
-     * O chip é procurado **por papel**, e não por texto. O cabeçalho tem uma
-     * régua invisível com uma cópia de cada peça, para medir o que cabe na
-     * linha; ela vem antes no DOM, e um `getByText(...).first()` pega a cópia
-     * escondida — foi assim que este teste quebrou no CI, e quebraria nas duas
-     * larguras. A régua é `aria-hidden`, e uma consulta por papel não a
-     * enxerga.
+     * O chip mudou de lugar na Fase 4, e esta é a **mudança de seletor** que
+     * veio com ela: ele morava no cabeçalho do painel, de onde o "+N" escondia
+     * o que não cabia, e agora mora na linha das TAGs, no topo do corpo do
+     * painel, com a largura inteira e todas visíveis. Com isso o caminho do
+     * "+N" não existe mais — e não precisa: o chip está sempre na linha, nas
+     * duas larguras. A afirmação é a de antes, no lugar novo.
      *
-     * A TAG escolhida entra no **começo** da lista (`[tag, ...list]`), então
-     * hoje ela é sempre a que fica na linha, inclusive em 1280, onde só um chip
-     * cabe. O caminho do "+N" está aqui por garantia: no dia em que essa ordem
-     * mudar, o teste procura a TAG onde ela estiver em vez de falhar.
+     * O chip continua procurado **por papel**, e não por texto, que é o que
+     * tinha quebrado este teste no CI quando havia uma régua invisível com uma
+     * cópia de cada peça: ela vinha antes no DOM e um `getByText(...).first()`
+     * pegava a cópia escondida. A régua também se foi com a mudança, mas a
+     * consulta por papel fica — ela é a certa de qualquer jeito.
      */
     const tendencia = page.getByRole('region', { name: 'Tendência' });
     await expect(tendencia.locator('svg[aria-label="Tendência de PIC-514"]')).toBeVisible({
       timeout: 30_000,
     });
 
-    const cabeçalho = tendencia.locator('header');
-    const naLinha = cabeçalho.getByRole('button', { name: 'Tirar PIC-514 da tendência' });
-
-    if ((await naLinha.count()) > 0) {
-      await expect(naLinha).toBeVisible();
-    } else {
-      await cabeçalho.getByRole('button', { name: /^Mais \d+ TAG/ }).click();
-      const lista = page.getByRole('dialog', { name: 'TAGs da tendência' });
-      await expect(lista.getByRole('button', { name: 'Tirar PIC-514 da tendência' })).toBeVisible();
-    }
+    const linha = tendencia.getByRole('group', { name: 'TAGs da tendência' });
+    await expect(linha.getByRole('button', { name: 'Tirar PIC-514 da tendência' })).toBeVisible();
   });
 }
 

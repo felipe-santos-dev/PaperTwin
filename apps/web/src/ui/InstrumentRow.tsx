@@ -75,7 +75,8 @@ export interface InstrumentRowProps {
  * capturas achou o número cortado em 93 px pedidos contra 76 — e cortado em
  * silêncio, porque a célula tem `overflow-hidden` e nenhuma reticência. Com
  * `minmax(76px, auto)` ela continua com o mesmo piso e cresce até o maior PV
- * da tabela; quem cede é o nome da variável, que tem reticências e `title`.
+ * da tabela; quem cede é a coluna do nome da variável — que não corta o nome,
+ * e sim o quebra em duas linhas, porque nome de variável sai sempre inteiro.
  */
 export const INSTRUMENT_GRID =
   'grid grid-cols-[minmax(130px,1fr)_minmax(120px,1.1fr)_minmax(76px,auto)_minmax(84px,0.7fr)] items-center gap-x-2 largo:grid-cols-[minmax(190px,1fr)_minmax(160px,1.1fr)_minmax(96px,auto)_minmax(120px,0.7fr)] largo:gap-x-4';
@@ -112,7 +113,14 @@ export function InstrumentRow({
       }`}
     >
       <div role="cell" className="min-w-0">
-        <div className="truncate text-[13px] text-fg" title={name}>
+        {/*
+          O nome por extenso, em duas linhas quando preciso.
+          Com `truncate` ele saía como "Dosagem de polímero de rete…" nos 130 px
+          da coluna em 1280 — e a regra do layout novo é nome sempre inteiro. A
+          linha tem 62 px de altura mínima e o nome em duas linhas mais a linha
+          da TAG ocupam 54, então a tabela não cresce por isso.
+        */}
+        <div className="text-[13px] leading-tight break-words text-fg" title={name}>
           {name}
         </div>
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5">

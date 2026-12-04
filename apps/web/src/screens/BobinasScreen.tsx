@@ -458,10 +458,27 @@ function ReelList({
                     Agora, da marca dos 72 % em diante, o rótulo é ancorado no
                     fim da barra e deslocado para a esquerda: ele passa a correr
                     por cima da barra, que é escura e o aguenta.
+
+                    ## O que a barra escura não aguentava
+
+                    A barra escura, sim; a rosa, não. Quando a bobina tem trecho
+                    fora de especificação, o `bg-spec-out` cobre o fim da barra —
+                    e o "66,5 km" cinza por cima do rosa simplesmente desaparece,
+                    que foi o que a revisão viu na 9088. Então o rótulo que corre
+                    por dentro da barra ganhou fundo próprio, da cor do painel, e
+                    assume a cor do fora de especificação quando há trecho fora:
+                    ele deixa de depender do que está embaixo e passa a dizer, na
+                    cor, que aquela bobina tem trecho fora. O trecho rosa continua
+                    visível antes e depois do rótulo, e a contagem de emendas e o
+                    motivo seguem no `title` da linha.
                   */}
                   {length !== null ? (
                     <span
-                      className="absolute top-0 font-mono text-[10px] whitespace-nowrap text-fg-2"
+                      className={`absolute top-0 font-mono text-[10px] whitespace-nowrap ${
+                        barW > 0.72
+                          ? `bg-panel px-1 ${runs.length > 0 ? 'text-spec-out' : 'text-fg-2'}`
+                          : 'text-fg-2'
+                      }`}
                       style={
                         barW > 0.72
                           ? {

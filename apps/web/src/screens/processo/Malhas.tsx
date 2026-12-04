@@ -77,19 +77,24 @@ export function Malhas({ loops, values, priorityOf }: MalhasProps) {
             key={loop.tag}
             help="processo.malhas"
             /*
-              A TAG é o título, e o nome vem no contexto.
+              A TAG é o título, e o nome é a primeira linha do corpo.
 
               O título de um `Panel` não encolhe — ele é o nome do painel, e um
               nome cortado é pior que uma legenda cortada. Num cartão de 300 px
               (quatro cartões em 1.280), "Consistência da massa grossa" sozinho
               come o cabeçalho inteiro e empurra o chip de modo para fora da
               borda. A TAG mede 70 px, é a identidade da malha numa sala de
-              controle, e o nome por extenso fica ao lado, cedendo com
-              reticências.
+              controle, e é ela que fica no cabeçalho.
+
+              O nome ficava ao lado dela, no `context`, que corta com
+              reticências: em 1.280 os seis cartões do preparo mostravam
+              "Dosagem de polímero de rete…", contra a regra do layout novo de
+              nome sempre inteiro. Descendo para a primeira linha do corpo ele
+              tem a largura do cartão em vez do que sobra do cabeçalho, e sai
+              por extenso — em duas linhas, nos nomes mais longos.
             */
             title={<span className="font-mono text-[13px]">{loop.tag}</span>}
             label={`Malha ${loop.tag}`}
-            context={<span className="min-w-0 truncate">{loop.name}</span>}
             aside={
               <span
                 title={
@@ -107,6 +112,7 @@ export function Malhas({ loops, values, priorityOf }: MalhasProps) {
             className={saturada ? 'border-alarm-2/50' : ''}
             bodyClassName="flex flex-col gap-3"
           >
+            <p className="text-[12px] leading-tight text-fg-2">{loop.name}</p>
             <div className="flex items-end gap-4">
               <Valor
                 rotulo="PV"

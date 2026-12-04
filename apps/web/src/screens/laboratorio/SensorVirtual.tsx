@@ -86,7 +86,18 @@ export function SensorVirtual({
       className={className}
       bodyClassName="flex min-h-0 flex-col gap-2"
     >
-      <div className="flex items-baseline gap-3">
+      {/*
+        A linha do valor leva o número, a unidade, a incerteza e o selo da faixa
+        — e só isso.
+
+        O "último laudo HH:MM" morava no fim dela, encostado à direita com
+        `ml-auto`. São cinco peças numa coluna de 300 px no piso de 1.280: o
+        "± 0,09" quebrava em duas linhas e a caixa "dentro da faixa" aparecia
+        espremida. Nenhuma das cinco pode encolher sem perder sentido, então a
+        hora do laudo — que é contexto, não medição — desceu para a linha de
+        baixo, junto do que já era texto explicativo.
+      */}
+      <div className="flex items-baseline gap-3 whitespace-nowrap">
         <span className="font-mono text-[28px] leading-none font-medium">
           {now === null ? '—' : num(now.value, 2)}
         </span>
@@ -107,13 +118,14 @@ export function SensorVirtual({
             {dentro ? 'dentro da faixa' : 'fora da faixa'}
           </span>
         )}
-        <span className="ml-auto text-[11px] text-fg-3">
-          último laudo{' '}
-          <span className="font-mono text-fg-2">
-            {quality.lastResult ? hhmm(quality.lastResult.sampledAt) : '—'}
-          </span>
-        </span>
       </div>
+
+      <p className="text-[11px] text-fg-3">
+        último laudo{' '}
+        <span className="font-mono text-fg-2">
+          {quality.lastResult ? hhmm(quality.lastResult.sampledAt) : '—'}
+        </span>
+      </p>
 
       <div className="grid min-h-0 flex-1 grid-cols-[34px_minmax(0,1fr)] gap-x-2">
         {/* o eixo em texto, fora do SVG: a mesma convenção dos outros gráficos */}

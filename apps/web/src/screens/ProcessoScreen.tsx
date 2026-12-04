@@ -568,32 +568,57 @@ function Detalhe({
 }) {
   const folha = area === 'preparo';
 
+  /*
+    Os segmentados são o cabeçalho do painel, e não uma linha acima dele.
+
+    Eram: uma barra com "Tendência · Efeito na folha" e, logo abaixo, um painel
+    cujo título dizia "Tendência" outra vez — a mesma palavra duas vezes em
+    dezesseis pixels de distância. O protótipo põe os segmentados dentro do
+    `h2` do painel (`<h2><div class="seg" id="ptabs">…`), que é um cabeçalho só:
+    a aba escolhida *é* o título. O nome acessível da região continua o nome do
+    painel, pelo `label` de cada um.
+  */
+  const abas = (
+    <Seg
+      size="sm"
+      label="Detalhe da variável"
+      value={aba}
+      onChange={onAba}
+      options={[
+        { value: 'tendencia', label: 'Tendência' },
+        {
+          value: 'folha',
+          label: 'Efeito na folha',
+          disabled: !folha,
+          title: folha
+            ? 'A energia de refino contra os ensaios que ela move'
+            : 'O efeito medido na folha existe para o refino (JIC-101 × Gurley e tração MD). Nesta seção não há ensaio de laboratório ligado às variáveis.',
+        },
+      ]}
+    />
+  );
+
   return (
     <div className="sticky top-0 flex flex-col gap-3">
-      <Seg
-        label="Detalhe da variável"
-        value={aba}
-        onChange={onAba}
-        options={[
-          { value: 'tendencia', label: 'Tendência' },
-          {
-            value: 'folha',
-            label: 'Efeito na folha',
-            disabled: !folha,
-            title: folha
-              ? 'A energia de refino contra os ensaios que ela move'
-              : 'O efeito medido na folha existe para o refino (JIC-101 × Gurley e tração MD). Nesta seção não há ensaio de laboratório ligado às variáveis.',
-          },
-        ]}
-      />
       {aba === 'folha' && folha ? (
         <RefiningEffect
           gateway={gateway}
           now={now}
           setpoints={setpoints}
+          title={abas}
           className="min-h-[420px]"
         />
       ) : (
+        /*
+          A Tendência não tem piso de altura.
+
+          Com `min-h-[420px]` as faixas — 70 px cada, quatro no máximo — ficavam
+          encostadas no topo e o eixo de tempo no rodapé do painel, com um vão
+          vazio entre eles quando havia uma ou duas TAGs escolhidas. O painel
+          agora tem a altura do que ele desenha: o eixo fica logo abaixo da
+          última faixa, como no protótipo. Quem precisa de piso é a dispersão do
+          refino, que sem ele desenharia pontos num quadrado de 80 px.
+        */
         <TrendStack
           gateway={gateway}
           tags={tags}
@@ -604,7 +629,7 @@ function Detalhe({
           alarms={standing}
           onAdd={onAdd}
           onRemove={onRemove}
-          className="min-h-[420px]"
+          title={abas}
         />
       )}
     </div>

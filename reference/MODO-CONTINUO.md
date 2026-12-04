@@ -14,8 +14,28 @@ Para cada fase, na ordem (3 → 4 → 5 → 6 → 7 → 8):
    - o resultado de cada verificação, com números (testes, e2e passando/falhando);
    - o que o e2e ou as capturas acharam sem esperar, e como foi resolvido;
    - decisões tomadas sozinho e o porquê;
-   - o bloco de até 5 commits sugeridos (`git add` com caminho completo, sem `{}`, um `git commit -m` por commit). **Não commite.** O Felipe commita tudo no fim.
-5. Siga direto para a próxima fase.
+   - os commits da fase, um bloco por commit, com os arquivos de cada um.
+5. **Commite a fase** (regras abaixo).
+6. Siga direto para a próxima fase.
+
+## Commits — das Fases 4 a 8
+
+Combinado com o Felipe em 02/12/2026, por cima do "não commite" que valia até a
+Fase 3. Quem commita as Fases 4 a 8 é a sessão; fora deste modo contínuo, quem
+commita continua sendo ele.
+
+- **Commite cada fase só depois da verificação verde**, em até 5 commits.
+- **O autor é o Felipe.** Rode `git config user.name` e `git config user.email`
+  antes do primeiro commit; se não forem dele
+  (`Felipe Santos <fs304570@gmail.com>`), pare.
+- **Nenhuma menção ao Claude na mensagem**: sem `Co-Authored-By`, sem "Generated
+  with Claude Code", sem link de sessão. Mensagem curta, em português, **sem
+  acento**, no formato `fase N: o que mudou`. Confira o que ficou com
+  `git log -1 --format='%an <%ae>%n%B'`.
+- **`git add` só pelo caminho**, nunca `-A` nem `.`.
+- **Nunca `push`, nunca reescrever commit anterior, nunca `reset --hard`.**
+- Outra sessão pode estar na mesma pasta: confira `git status` e `git log` logo
+  depois de commitar, e não reescreva o que a outra sessão deixou.
 
 ## Quando parar de verdade
 
@@ -34,4 +54,4 @@ Se o limite de uso estiver perto, termine o passo em andamento, escreva o relat�
 
 ## Fim
 
-Depois da Fase 8, escreva `reference/relatorio-final.md` com todos os blocos de commit das fases, na ordem, num bloco só para colar no Git Bash, e um `git status --short` esperado no fim (vazio).
+Depois da Fase 8, escreva `reference/relatorio-final.md` com a lista dos commits de cada fase, na ordem, e um `git status --short` esperado no fim (vazio).

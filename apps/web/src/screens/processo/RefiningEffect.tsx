@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import type { SetpointChange } from '@mp1/shared';
 
 import type { DataGateway } from '../../api/gateway';
@@ -31,11 +31,14 @@ export function RefiningEffect({
   now,
   setpoints,
   className = '',
+  title,
 }: {
   readonly gateway: DataGateway;
   readonly now: number;
   readonly setpoints: readonly SetpointChange[];
   readonly className?: string;
+  /** O que vai no lugar do título — no Processo, os segmentados da aba. */
+  readonly title?: ReactNode;
 }) {
   const data = useResource(
     useCallback(
@@ -55,7 +58,8 @@ export function RefiningEffect({
   return (
     <Panel
       help="processo.refino"
-      title="Efeito do refino na folha"
+      title={title ?? 'Efeito do refino na folha'}
+      label="Efeito do refino na folha"
       aside="pontos = bobinas"
       className={className}
       bodyClassName="flex min-h-0 flex-col"

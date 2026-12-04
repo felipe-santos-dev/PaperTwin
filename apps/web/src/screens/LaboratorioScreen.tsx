@@ -561,11 +561,7 @@ function queueItems(
 
 function Queue({ items }: { readonly items: readonly QueueItem[] }) {
   return (
-    <Panel
-      help="laboratorio.fila"
-      title="Ensaios em atraso e na fila"
-      aside="tempo decorrido × prazo"
-    >
+    <Panel help="laboratorio.fila" title="Ensaios em atraso e na fila">
       <ul>
         {items.slice(0, 4).map((item) => (
           <li key={item.key} className="border-t border-line py-2">
@@ -596,6 +592,18 @@ function Queue({ items }: { readonly items: readonly QueueItem[] }) {
           </li>
         ) : null}
       </ul>
+      {/*
+        A legenda da barra desceu do cabeçalho para o rodapé do painel.
+
+        "tempo decorrido × prazo" era o `aside` do `Panel`, e o título
+        "Ensaios em atraso e na fila" já come o cabeçalho inteiro da coluna de
+        360 px: a legenda quebrava em duas linhas atrás do "?". No rodapé ela
+        tem a largura do painel, fica ao lado das barras que explica e o
+        cabeçalho volta a ser uma linha.
+      */}
+      <p className="mt-2 border-t border-line pt-2 text-[11px] text-fg-3">
+        a barra é o tempo decorrido contra o prazo do ensaio
+      </p>
     </Panel>
   );
 }

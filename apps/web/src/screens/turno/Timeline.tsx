@@ -340,7 +340,16 @@ function Labels({
           {int(value)}
         </Tick>
       ))}
-      <Tick y={SPEED_TOP + SPEED_H}>≤{int(sy.domain[0])}</Tick>
+      {/*
+        O piso da velocidade sobe sete pixels, para dentro da faixa dele.
+
+        Os dois rótulos — o piso da velocidade e o topo da produção — caem em
+        alturas que distam 16 px, e cada um tem 16 px de altura: encostados, com
+        zero de ar entre eles, dois números alinhados à direita viram um bloco
+        só. Dentro da própria faixa o piso continua dizendo o que diz, e sobram
+        14 px até o rótulo da faixa de baixo.
+      */}
+      <Tick y={SPEED_TOP + SPEED_H - 7}>≤{int(sy.domain[0])}</Tick>
 
       <div className="absolute text-[12px] text-fg-2" style={{ top: PROD_TOP }}>
         Produção

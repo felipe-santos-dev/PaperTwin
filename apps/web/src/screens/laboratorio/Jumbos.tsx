@@ -157,11 +157,18 @@ export function Jumbos({
       <p className="mt-2 border-t border-line pt-2 text-[11px] text-fg-2">
         <Marca state="dentro" title="dentro" /> dentro · <Marca state="fora" title="fora" /> fora ·{' '}
         <Marca state="atrasado" title="em atraso" /> em atraso
+        {/*
+          A legenda diz qual ensaio é medido, e para no ponto.
+
+          Ela dizia "… é medido; o resto é ilustrativo", e o "o resto é
+          ilustrativo" era a terceira vez que a mesma frase aparecia na tela: o
+          selo "ilustrativo" está em cada linha que o é, e o rodapé da tela já
+          explica a origem de cada dado. A revisão da fase 3 pediu que saísse.
+        */}
         {measured ? (
           <>
             {' · '}
-            <span className="font-mono text-[10px]">{measured}</span> é medido; o resto é
-            ilustrativo
+            <span className="font-mono text-[10px]">{measured}</span> é medido
           </>
         ) : null}
       </p>

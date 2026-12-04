@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import type { Alarm, SetpointChange } from '@mp1/shared';
 
 import type { DataGateway } from '../../api/gateway';
@@ -40,8 +40,13 @@ const WINDOW_LABEL: Readonly<Record<TrendWindow, string>> = {
 
 export const MAX_TREND_TAGS = 4;
 
-/** O `gap-1.5` do cabeçalho, em pixels, que entra na conta do que cabe. */
-const GAP_PX = 6;
+/**
+ * As colunas de uma faixa: nome da variável, desenho, último valor.
+ *
+ * O eixo de tempo usa as mesmas, para as horas começarem onde o desenho começa.
+ * A primeira era de 84 px, que não cabe nome de variável nenhum por extenso.
+ */
+const TREND_GRID = 'grid-cols-[132px_minmax(0,1fr)_96px]';
 
 export interface TrendStackProps {
   readonly gateway: DataGateway;
@@ -55,6 +60,17 @@ export interface TrendStackProps {
   readonly onAdd: (tag: string) => void;
   readonly onRemove: (tag: string) => void;
   readonly className?: string;
+  /**
+   * O que vai no lugar do título, quando quem chama já tem um.
+   *
+   * No Processo o painel mora atrás de uma aba que diz "Tendência", e o título
+   * repetia a palavra duas vezes na mesma altura da tela. O protótipo resolve
+   * isso pondo os próprios segmentados no cabeçalho do painel — um cabeçalho,
+   * não dois —, e é isso que este `title` permite. O nome acessível da região
+   * continua "Tendência", pelo `label`, para quem lê por leitor de tela e para
+   * os testes que pedem a região por esse nome.
+   */
+  readonly title?: ReactNode;
 }
 
 export function TrendStack(props: TrendStackProps) {
@@ -81,11 +97,24 @@ export function TrendStack(props: TrendStackProps) {
   return (
     <Panel
       help="processo.tendencia"
-      title="Tendência"
+      title={props.title ?? 'Tendência'}
+      label="Tendência"
       className={props.className ?? ''}
+      /*
+        No cabeçalho ficam as abas, a janela e o "?" — e só.
+
+        As TAGs escolhidas moravam aqui, e não cabiam: com as abas dentro do
+        título (o ponto 2 da revisão da Fase 3), a 1.440 px sobravam 145 px para
+        uma fila que precisa de 156, e a 1.280 px sobravam 80. A medida achava
+        isso certo e escondia as TAGs; o que estourava era um piso de "mostre
+        sempre uma" — e a 1.280 px ele cortava o "×" de um chip em 7 px.
+
+        Não era caso de aparar rótulo: faltavam 76 px numa linha de cinco
+        coisas com espaço para quatro. Então a fila desceu para o topo do corpo
+        do painel, com a largura inteira, como no protótipo.
+      */
       aside={
         <>
-          <Escolhidas {...props} />
           <div
             role="group"
             aria-label="Janela da tendência"
@@ -113,6 +142,7 @@ export function TrendStack(props: TrendStackProps) {
       }
       bodyClassName="flex min-h-0 flex-col"
     >
+      <Escolhidas {...props} />
       {tags.length === 0 ? (
         <p className="py-4 text-[12px] text-fg-3">Escolha uma variável na tabela ou em “+ TAG”.</p>
       ) : (
@@ -133,134 +163,48 @@ export function TrendStack(props: TrendStackProps) {
 }
 
 /**
- * As TAGs escolhidas e o "+ TAG", na linha do título.
+ * As TAGs escolhidas e o "+ TAG", na primeira linha do corpo do painel.
  *
- * Ficavam no corpo do painel, acima dos gráficos, e aí comiam uma linha inteira
- * da área que é o painel: o gráfico. No cabeçalho elas convivem com os botões
- * de janela, que são o outro controle do mesmo bloco — e a área de desenho
- * começa logo abaixo da borda.
+ * ## Por que aqui, e não no cabeçalho
  *
- * ## Por que medir, em vez de escolher um número
+ * Elas já moraram nos dois lugares. No corpo, numa versão antiga, comiam uma
+ * linha inteira da área que é o painel — o gráfico. Subiram para o cabeçalho e
+ * ali conviviam com os botões de janela; até que o ponto 2 da revisão da Fase 3
+ * pôs as abas dentro do título, e o cabeçalho passou a ter cinco coisas com
+ * espaço para quatro: a 1.440 px sobravam 145 px para uma fila que precisa de
+ * 156, e a 1.280 px sobravam 80. Não era distância de aparar rótulo.
  *
- * A linha tem 493 px de conteúdo e 402 px de espaço quando a janela é de
- * 1440 px — e sobra folga quando é de 1920. Um "mostre duas e esconda o resto"
- * escondia TAG à toa na tela larga e ainda estourava na estreita, porque o
- * tamanho de um chip depende do nome da TAG (`JI-111` e `PDIC-521` não medem o
- * mesmo). Então a conta é feita com as larguras reais: uma régua invisível
- * desenha todas as peças no tamanho natural, e a linha mostra quantas couberem.
+ * Então elas voltaram para o corpo, mas de outro jeito, que é o do protótipo:
+ * **a largura inteira do painel**, e não o resto de uma linha dividida com o
+ * título. Com a largura inteira cabem todas, sempre — e é por isso que aqui não
+ * há régua invisível, nem "+N", nem conta de quantas cabem. O que havia disso
+ * existia para caber num espaço que não existe mais.
  *
- * A régua existe para a medida não depender do que está na tela. Medir as peças
- * visíveis faria o resultado mudar o layout, que mudaria o resultado — esconder
- * uma TAG sobraria espaço, que traria a TAG de volta, que faltaria espaço.
+ * A linha quebra se precisar. Quebrar é o que mantém a promessa que esta tela
+ * faz desde o começo: nome de variável inteiro, sempre. Uma segunda linha custa
+ * 28 px ao gráfico de vez em quando; um nome cortado custa a leitura.
  */
 function Escolhidas({ tags, alarms, options, onAdd, onRemove }: TrendStackProps) {
   const [adding, setAdding] = useState(false);
-  const [abertas, setAbertas] = useState(false);
-  const [cabem, setCabem] = useState(tags.length);
-  const caixa = useRef<HTMLDivElement>(null);
-  const régua = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
-    const caixaEl = caixa.current;
-    const réguaEl = régua.current;
-    if (!caixaEl || !réguaEl) return;
-
-    const medir = (): void => {
-      const peças = [...réguaEl.children].map((peça) => (peça as HTMLElement).offsetWidth);
-      // a régua desenha, nesta ordem: as TAGs, o "+N" e o "+ TAG"
-      const maisN = peças.at(-2) ?? 0;
-      const addTag = peças.at(-1) ?? 0;
-      const larguras = peças.slice(0, -2);
-
-      const reservado = addTag + GAP_PX;
-      let usado = 0;
-      let quantas = 0;
-
-      for (const [índice, largura] of larguras.entries()) {
-        const sobram = larguras.length - índice - 1;
-        // o "+N" só ocupa lugar se ainda houver TAG escondida depois desta
-        const comMais = sobram > 0 ? maisN + GAP_PX : 0;
-        if (reservado + usado + largura + comMais > caixaEl.clientWidth) break;
-        usado += largura + GAP_PX;
-        quantas += 1;
-      }
-
-      // uma sempre aparece: um cabeçalho só com "+3" não diz o que está no gráfico
-      setCabem(Math.max(1, quantas));
-    };
-
-    medir();
-
-    // o jsdom não tem ResizeObserver, e sem layout não haveria o que observar
-    if (typeof ResizeObserver === 'undefined') return;
-    const observador = new ResizeObserver(medir);
-    observador.observe(caixaEl);
-    return () => {
-      observador.disconnect();
-    };
-  }, [tags]);
-
-  const visíveis = tags.slice(0, cabem);
-  const escondidas = tags.slice(cabem);
-  // a lista aberta some sozinha quando a janela cresce e todas voltam a caber
-  const aberta = abertas && escondidas.length > 0;
-
-  const chip = (tag: string) => (
-    <Chip
-      key={tag}
-      tag={tag}
-      alarm={alarms.some((item) => item.tag === tag)}
-      onRemove={() => {
-        onRemove(tag);
-      }}
-    />
-  );
+  if (tags.length === 0 && options.length === 0) return null;
 
   return (
     <div
-      ref={caixa}
-      className="relative flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-hidden"
+      aria-label="TAGs da tendência"
+      role="group"
+      className="flex w-full flex-wrap items-center gap-1.5 border-b border-line pb-2"
     >
-      {/* a régua: as mesmas peças, no tamanho natural, fora da vista */}
-      {/*
-        `inert` além de `aria-hidden`: a régua tem botões de verdade dentro, e um
-        botão invisível no caminho do Tab é pior do que não medir nada.
-      */}
-      <div
-        ref={régua}
-        inert
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute top-0 left-0 flex gap-1.5"
-      >
-        {tags.map((tag) => (
-          <Chip key={tag} tag={tag} alarm={false} onRemove={() => undefined} />
-        ))}
-        <Mais quantas={tags.length} aberta={false} onToggle={() => undefined} />
-        <AddTag cheio={false} onClick={() => undefined} />
-      </div>
-
-      {visíveis.map((tag) => chip(tag))}
-
-      {escondidas.length > 0 ? (
-        <span className="relative flex shrink-0 items-center">
-          <Mais
-            quantas={escondidas.length}
-            aberta={aberta}
-            onToggle={() => {
-              setAbertas((valor) => !valor);
-            }}
-          />
-          {aberta ? (
-            <div
-              role="dialog"
-              aria-label="TAGs da tendência"
-              className="absolute top-7 right-0 z-30 flex w-44 flex-col gap-1 border border-line-strong bg-chrome p-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
-            >
-              {escondidas.map((tag) => chip(tag))}
-            </div>
-          ) : null}
-        </span>
-      ) : null}
+      {tags.map((tag) => (
+        <Chip
+          key={tag}
+          tag={tag}
+          alarm={alarms.some((item) => item.tag === tag)}
+          onRemove={() => {
+            onRemove(tag);
+          }}
+        />
+      ))}
 
       {tags.length < MAX_TREND_TAGS ? (
         adding ? (
@@ -324,40 +268,6 @@ function Chip({
         ×
       </button>
     </span>
-  );
-}
-
-/** O "+N" das TAGs que não couberam na linha. */
-function Mais({
-  quantas,
-  aberta,
-  onToggle,
-}: {
-  readonly quantas: number;
-  readonly aberta: boolean;
-  readonly onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={aberta}
-      aria-label={`Mais ${String(quantas)} TAG(s) na tendência`}
-      title="As TAGs que não couberam na linha"
-      onClick={onToggle}
-      /*
-        `ml-auto` encosta o "+N" à direita do que sobrou da linha.
-
-        Sem ele, o botão ficava no fim da fila de chips e a fila inteira era
-        empurrada para a esquerda pela caixa do aside — o "+N" acabava metade
-        fora da borda esquerda. Encostado à direita e com `shrink-0`, ele tem o
-        lugar dele garantido e são os chips que cedem.
-      */
-      className={`ml-auto h-6 shrink-0 border px-1.5 font-mono text-[11px] whitespace-nowrap ${
-        aberta ? 'border-action text-action' : 'border-line-strong text-fg-2 hover:text-fg'
-      }`}
-    >
-      +{quantas}
-    </button>
   );
 }
 
@@ -460,7 +370,7 @@ function Rows({
           />
         ))}
       </div>
-      <div className="grid grid-cols-[84px_minmax(0,1fr)_96px] gap-x-3 pt-1">
+      <div className={`grid ${TREND_GRID} gap-x-3 pt-1`}>
         <span />
         <div className="relative h-4">
           {ticks.map((t) => (
@@ -532,10 +442,18 @@ function Row({
   ];
 
   return (
-    <div className="grid min-h-[70px] grid-cols-[84px_minmax(0,1fr)_96px] items-center gap-x-3 border-b border-line">
+    <div className={`grid min-h-[70px] ${TREND_GRID} items-center gap-x-3 border-b border-line`}>
       <div className="min-w-0">
         <div className="font-mono text-[11px] text-fg-2">{tag}</div>
-        <div className="truncate text-[10px] text-fg-3">{scale?.name ?? ''}</div>
+        {/*
+          O nome da variável sai por extenso, em duas linhas se preciso.
+          Ele era uma linha com `truncate` numa coluna de 84 px, e aí "Dosagem
+          de polímero de retenção" aparecia como "Dosagem de co…" — contra a
+          regra do layout novo, que é nome sempre inteiro. A coluna foi para
+          132 px e o nome passou a quebrar: a faixa tem 70 px de altura mínima
+          e o par TAG + nome em duas linhas ocupa 37, então nada estica.
+        */}
+        <div className="text-[10px] leading-tight break-words text-fg-3">{scale?.name ?? ''}</div>
       </div>
       <div ref={measure} className="relative min-w-0" style={{ height: H + 16 }}>
         <svg

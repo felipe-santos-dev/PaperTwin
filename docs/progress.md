@@ -5155,3 +5155,59 @@ linha no que não couber.
 
 A Simulação também corta nome a 1.280 px e ficou como está: é a tela 9, a única
 ainda no layout antigo, e é o trabalho das Fases 6 a 8.
+
+## Motor do simulador no navegador — Fase 5
+
+O cálculo do simulador saiu do protótipo e virou um módulo puro em
+`packages/shared/src/simulation/scenario/`: catálogo, motor e um subcaminho só
+dele, `@mp1/shared/simulation/scenario`. Sem React, sem rede, sem relógio — e
+fora do barril de `simulation`, porque quem usa isto é uma tela, e só uma: no
+barril, a API carregaria o catálogo da tela sem usar nada dele.
+
+Está contado inteiro em `reference/relatorio-fase-5.md`. O que vale registrar
+aqui são as quatro decisões que mudariam o resultado se fossem outras.
+
+**O catálogo é recorte, e não cópia.** Nome e unidade vêm do catálogo do
+processo, resolvidos na carga. Duas listas escritas à mão divergem — e o teste
+que cobra isso já pegou um caso: a `XHIC-202` tinha ficado com unidade vazia e o
+catálogo diz `adim.`, então a tela mostraria "1,015" sem dizer que é uma
+relação. O que está escrito no recorte é só o que o catálogo não tem: o tipo da
+entrada (`sp` / `mv` / `dist`), o passo do controle, o ponto de operação e os
+limites de especificação.
+
+**O ponto de operação está num teste**, não só no catálogo: 1.250 m/min,
+75 g/m², umidade 4,8 %. As relações trabalham em desvio, então uma base errada
+desloca todas as curvas de uma vez, sem erro nenhum aparecendo.
+
+**O que é estimado diz que é.** Três faixas (`WIC-401`, `PIC-604A`, `PDIC-702`)
+levam `range: 'estimado'`, e a relação nova `AIC-901 → AIC-903` leva
+`source: 'assumed'`. Essa relação é o que faz o vapor do G4 chegar à umidade
+final; sem ela o simulador responderia "não muda nada" a uma mudança que move a
+propriedade final do papel. Se a pesquisa trouxer a relação medida, ela sai.
+
+**O custo é requisito, não detalhe.** A primeira versão do laço, com um
+`Map<string, number>` por TAG, levou **88 ms** numa simulação de 60 min — três
+vezes o alvo de 30 ms que o prompt pede, porque esta função é o que responde ao
+arrastar de um controle. O que custava eram os nomes: dois `Map` novos por passo,
+3.601 passos, busca por string a cada leitura. As TAGs passaram a ser resolvidas
+em índices inteiros na carga do módulo, o laço mexe só em `Float64Array`, e a
+física ficou linha por linha a mesma.
+
+### O que os testes obrigaram a fazer direito
+
+São 154 testes, e dois deles mudaram de forma depois de falhar por motivo bom.
+
+**O τ é identificado da série, e não lido num ponto fixo.** A primeira versão
+pegava "o valor em θ + τ" e cobrava 63 %. Falhou na `PIC-604A`, que tem τ = 7 s:
+com gravação de 5 em 5 s, θ + τ cai no ponto seguinte da grade e dá 75 % onde a
+exponencial dá 63 %. Era a grade, não o modelo — e afrouxar a tolerância para
+20 % teria escondido um erro de modelo de verdade. Agora o teste acha o primeiro
+instante gravado que passa dos 63,2 % e cobra que ele caia em θ + τ, com folga
+de um intervalo de gravação mais 10 % de τ: o quanto a grade e o passo de Euler
+podem deslocar a travessia, e nada além.
+
+**O encadeamento prova o atraso somado.** Não basta a umidade final se mexer: o
+teste cobra que ela não se mexa **nada** antes dos 45 s (os 20 s de uma relação
+mais os 25 s da outra), que o meio do caminho já esteja andando antes disso, e
+que o valor final seja o produto dos dois ganhos. As três juntas distinguem
+"encadeou" de "ligou direto".

@@ -17,6 +17,8 @@ import type { DataGateway } from '../api/gateway';
 import { seriesOf, type Point } from '../ui/chart/series';
 import { hhmm } from '../ui/format';
 import { PageHeader } from '../ui/PageHeader';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
+import { Indicadores, JANELA_DIAS } from './notas/Indicadores';
 import { Panel } from '../ui/Panel';
 import { ResourceState } from '../ui/ResourceState';
 import { useResource } from '../ui/useResource';
@@ -105,6 +107,10 @@ export function NotasScreen({
           <>
             <PageHeader
               title="Notas de manutenção"
+              index={[
+                { id: 'n-quadro', label: 'Quadro' },
+                { id: 'n-ind', label: 'Indicadores' },
+              ]}
               context={
                 <>
                   <b className="font-mono font-semibold text-fg">{active.length}</b> ativas ·{' '}
@@ -129,99 +135,109 @@ export function NotasScreen({
             alcance da rolagem vertical que o `main` já tem. De `largo` para
             cima nada muda — continua lado a lado, com a altura da janela.
           */}
-            <div className="grid min-w-0 gap-4 largo:min-h-[720px] largo:grid-cols-[minmax(0,1fr)_556px]">
-              <Panel
-                help="notas.quadro"
-                title="Quadro de notas"
-                // ativas, paradas e sugeridas subiram para o cabeçalho da tela
-                context="arraste não; clique para abrir a nota"
-                aside={
-                  <span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-fg-2">
-                    <span className="max-largo:hidden">prioridade</span>
-                    {([1, 2, 3, 4] as const).map((p) => (
-                      <span
-                        key={p}
-                        className="flex items-center gap-1"
-                        title={NOTE_PRIORITY_LABELS[p]}
-                      >
-                        <span className="h-0.5 w-3" style={{ background: PRIORITY_BAR[p] }} />
-                        <span className="font-mono">{p}</span>
-                      </span>
-                    ))}
-                  </span>
-                }
-                className="h-[560px] largo:h-auto"
-                bodyClassName="grid min-h-0 grid-cols-5 gap-2"
-              >
-                {/*
+            <PageSection id="n-quadro">
+              <div className="grid min-w-0 gap-4 largo:min-h-[720px] largo:grid-cols-[minmax(0,1fr)_556px]">
+                <Panel
+                  help="notas.quadro"
+                  title="Quadro de notas"
+                  // ativas, paradas e sugeridas subiram para o cabeçalho da tela
+                  context="arraste não; clique para abrir a nota"
+                  aside={
+                    <span className="flex min-w-0 items-center gap-2.5 overflow-hidden text-fg-2">
+                      <span className="max-largo:hidden">prioridade</span>
+                      {([1, 2, 3, 4] as const).map((p) => (
+                        <span
+                          key={p}
+                          className="flex items-center gap-1"
+                          title={NOTE_PRIORITY_LABELS[p]}
+                        >
+                          <span className="h-0.5 w-3" style={{ background: PRIORITY_BAR[p] }} />
+                          <span className="font-mono">{p}</span>
+                        </span>
+                      ))}
+                    </span>
+                  }
+                  className="h-[560px] largo:h-auto"
+                  bodyClassName="grid min-h-0 grid-cols-5 gap-2"
+                >
+                  {/*
                 A coluna das sugeridas vem antes de "Aberta", porque é antes
                 dela que a sugestão está: ninguém abriu nada ainda. Decidir é no
                 mancal, onde está a tendência que propôs — aqui a coluna é a
                 fila de quem espera decisão.
               */}
-                <section
-                  aria-label="Sugeridas"
-                  className="flex min-h-0 flex-col bg-base/60 outline outline-dashed outline-line-strong"
-                >
-                  <header className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
-                    <span className="min-w-0 truncate">Sugeridas</span>
-                    <span className="shrink-0 font-mono">{suggestions.length}</span>
-                  </header>
-                  <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-                    {suggestions.map((suggestion) => (
-                      <li key={suggestion.id}>
-                        <SuggestionCard suggestion={suggestion} onOpenBearing={onOpenBearing} />
-                      </li>
-                    ))}
-                    {suggestions.length === 0 ? (
-                      <li className="text-[11px] leading-snug text-fg-3">
-                        Nenhuma tendência de mancal passou da régua. A sugestão nasce quando a
-                        projeção cruza um limite dentro do prazo da regra.
-                      </li>
-                    ) : null}
-                  </ul>
-                </section>
-                {NOTE_STATUSES.map((status) => {
-                  const cards = list.filter((note) => note.status === status);
-                  return (
-                    <section
-                      key={status}
-                      aria-label={COLUMN_LABEL[status]}
-                      className="flex min-h-0 flex-col bg-base/60"
-                    >
-                      <header
-                        title={COLUMN_LABEL[status]}
-                        className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase"
+                  <section
+                    aria-label="Sugeridas"
+                    className="flex min-h-0 flex-col bg-base/60 outline outline-dashed outline-line-strong"
+                  >
+                    <header className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase">
+                      <span className="min-w-0 truncate">Sugeridas</span>
+                      <span className="shrink-0 font-mono">{suggestions.length}</span>
+                    </header>
+                    <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+                      {suggestions.map((suggestion) => (
+                        <li key={suggestion.id}>
+                          <SuggestionCard suggestion={suggestion} onOpenBearing={onOpenBearing} />
+                        </li>
+                      ))}
+                      {suggestions.length === 0 ? (
+                        <li className="text-[11px] leading-snug text-fg-3">
+                          Nenhuma tendência de mancal passou da régua. A sugestão nasce quando a
+                          projeção cruza um limite dentro do prazo da regra.
+                        </li>
+                      ) : null}
+                    </ul>
+                  </section>
+                  {NOTE_STATUSES.map((status) => {
+                    const cards = list.filter((note) => note.status === status);
+                    return (
+                      <section
+                        key={status}
+                        aria-label={COLUMN_LABEL[status]}
+                        className="flex min-h-0 flex-col bg-base/60"
                       >
-                        <span className="min-w-0 truncate">{COLUMN_LABEL[status]}</span>
-                        <span className="shrink-0 font-mono">{cards.length}</span>
-                      </header>
-                      <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-                        {cards.map((note) => (
-                          <li key={note.number}>
-                            <NoteCard
-                              note={note}
-                              now={now}
-                              active={note.number === pick?.number}
-                              onClick={() => onSelect?.(note.number)}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  );
-                })}
-              </Panel>
-              {pick ? (
-                <NoteDetail
-                  key={pick.number}
-                  gateway={gateway}
-                  note={pick}
-                  onOpenTrend={onOpenTrend}
-                  onOpenBearing={onOpenBearing}
-                />
-              ) : null}
-            </div>
+                        <header
+                          title={COLUMN_LABEL[status]}
+                          className="flex h-9 min-w-0 items-center justify-between gap-1 border-b border-line px-2.5 text-[12px] font-semibold tracking-[0.05em] text-fg-2 uppercase"
+                        >
+                          <span className="min-w-0 truncate">{COLUMN_LABEL[status]}</span>
+                          <span className="shrink-0 font-mono">{cards.length}</span>
+                        </header>
+                        <ul className="flex min-h-0 flex-1 flex-col gap-2 p-2">
+                          {cards.map((note) => (
+                            <li key={note.number}>
+                              <NoteCard
+                                note={note}
+                                now={now}
+                                active={note.number === pick?.number}
+                                onClick={() => onSelect?.(note.number)}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    );
+                  })}
+                </Panel>
+                {pick ? (
+                  <NoteDetail
+                    key={pick.number}
+                    gateway={gateway}
+                    note={pick}
+                    onOpenTrend={onOpenTrend}
+                    onOpenBearing={onOpenBearing}
+                  />
+                ) : null}
+              </div>
+            </PageSection>
+
+            <PageSection id="n-ind">
+              <SectionTitle
+                title="Indicadores do mês"
+                hint={`MP1 · os últimos ${String(JANELA_DIAS)} dias de notas`}
+              />
+              <Indicadores notes={list} now={now} />
+            </PageSection>
           </>
         );
       }}

@@ -144,6 +144,15 @@ export function App() {
     [go],
   );
 
+  /** Mostra um ativo na cena da tela de Máquina, com a câmera nele. */
+  const openMachine = useCallback(
+    (which: string) => {
+      setAsset(which);
+      go('maquina');
+    },
+    [go, setAsset],
+  );
+
   const openReel = useCallback(
     (which: number) => {
       setReel(which);
@@ -178,6 +187,11 @@ export function App() {
     },
     [go],
   );
+
+  /** Abre a Simulação sem malha escolhida, pelo botão do canto da cena. */
+  const openSimulador = useCallback(() => {
+    go('simulacao');
+  }, [go]);
 
   /** Volta da Simulação para o painel de setpoint, com a proposta preenchida. */
   const openSetpoint = useCallback(
@@ -234,6 +248,7 @@ export function App() {
           setAsset={setAsset}
           openTrend={openTrend}
           openBearing={openBearing}
+          openMachine={openMachine}
           openReel={openReel}
           area={area}
           setArea={setArea}
@@ -243,6 +258,7 @@ export function App() {
           simLoop={simLoop}
           proposal={proposal}
           openSimulacao={openSimulacao}
+          openSimulador={openSimulador}
           openSetpoint={openSetpoint}
           webBreak={webBreak}
           openBreak={openBreak}
@@ -265,6 +281,7 @@ interface ScreenProps {
   readonly setAsset: (value: string | null) => void;
   readonly openTrend: (tag: string) => void;
   readonly openBearing: (assetTag: string) => void;
+  readonly openMachine: (assetTag: string) => void;
   readonly openReel: (number: number) => void;
   readonly area: string | null;
   readonly setArea: (value: string) => void;
@@ -274,6 +291,7 @@ interface ScreenProps {
   readonly simLoop: string | null;
   readonly proposal: WhatIfChange | null;
   readonly openSimulacao: (tag: string) => void;
+  readonly openSimulador: () => void;
   readonly openSetpoint: (change: WhatIfChange) => void;
   readonly webBreak: string | null;
   readonly openBreak: (id: string) => void;
@@ -323,6 +341,7 @@ function Screen(props: ScreenProps) {
           onSelect={props.setBearing}
           onOpenTag={props.openTrend}
           onOpenNote={props.openNote}
+          onOpenMachine={props.openMachine}
         />
       );
     case 'rondas':
@@ -346,7 +365,12 @@ function Screen(props: ScreenProps) {
       );
     case 'maquina':
       return (
-        <MaquinaScreen gateway={props.gateway} assetTag={props.asset} onSelect={props.setAsset} />
+        <MaquinaScreen
+          gateway={props.gateway}
+          assetTag={props.asset}
+          onSelect={props.setAsset}
+          onOpenSimulacao={props.openSimulador}
+        />
       );
     case 'simulacao':
       return (

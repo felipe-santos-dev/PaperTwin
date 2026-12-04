@@ -228,6 +228,11 @@ export const HELP = {
     click:
       '"Ver em 3D" troca o mapa pela cena, e é só aí que o 3D é baixado. O mancal escolhido na lista aparece destacado aqui.',
   },
+  'mancais.dispersao': {
+    shows: 'Cada mancal como um ponto: vibração no eixo de baixo, temperatura no da esquerda.',
+    read: 'O canto de cima à direita é o que interessa: quente e vibrando ao mesmo tempo, que nenhuma das duas medidas sozinha denuncia. As linhas tracejadas são a fronteira C→D da ISO e a temperatura de atenção; a cor do ponto é a zona do mancal.',
+    click: 'Clicar num ponto escolhe o mancal, como clicar na lista.',
+  },
 
   // Rondas
 
@@ -248,6 +253,12 @@ export const HELP = {
     read: 'Os pontinhos resumem a ronda: um por ponto, marcado quando houve achado. À direita, quantos achados viraram nota.',
     click: 'Clicar troca a ronda mostrada no roteiro acima.',
   },
+  'rondas.campo-online': {
+    shows:
+      'Os dois termômetros de cada ponto da ronda: o do inspetor, na carcaça, e o instrumento online.',
+    read: 'Eles não batem, e não deveriam: a carcaça é mais fria que o ponto do sensor. A faixa cinza é a diferença esperada, ancorada na leitura de campo, e o traço que sai dela é o ponto divergente — o mesmo critério que marca "achado" no cartão.',
+    click: 'Nada aqui é clicável: o cartão do ponto, acima, é quem abre o detalhe.',
+  },
 
   // Notas
 
@@ -260,6 +271,13 @@ export const HELP = {
     shows: 'A nota escolhida: equipamento, sintoma, prioridade e o sinal que a originou.',
     read: 'O gráfico é a evidência da nota — a vibração do mancal sobre as zonas da ISO, ou a tendência da TAG com a faixa L–H —, com a nota marcada no instante em que nasceu.',
     click: 'As evidências levam ao registro de onde vieram: o alarme, a ronda, a tendência.',
+  },
+  'notas.indicadores': {
+    shows:
+      'O hábito do mês, que o quadro não mostra: de onde as notas vêm, quanto levam para encerrar e em que equipamento se repetem.',
+    read: 'As barras por semana são empilhadas por origem, e o número em cima é o total da semana. O tempo até encerrar é mediana, e não média, porque uma nota esquecida na fila puxa a média da prioridade inteira. Só notas encerradas na janela entram nessa conta.',
+    click:
+      'Nada aqui é clicável: é o resumo. O quadro acima é quem abre a nota. A janela é corrida — os últimos 28 dias de notas, e não um mês de calendário, porque o instantâneo de demonstração não tem mês fechado.',
   },
 } as const satisfies Record<string, BlockHelp>;
 

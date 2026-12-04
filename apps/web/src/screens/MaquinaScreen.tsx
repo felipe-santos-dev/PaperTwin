@@ -7,7 +7,10 @@ import { DEFAULT_VIEW, SCENE_VIEWS, viewForAsset, type SceneView } from '../scen
 import type { SceneState } from '../scene/sceneState';
 import { AssetPanel } from '../ui/AssetPanel';
 import { PageHeader } from '../ui/PageHeader';
+import { sectionStates } from '../ui/sections';
+import { PageSection, SectionTitle } from '../ui/SectionTitle';
 import { useAssetDetail, type AssetFetchers } from '../ui/useAssetDetail';
+import { useResource } from '../ui/useResource';
 
 /**
  * Máquina — a cena 3D navegável.
@@ -29,9 +32,35 @@ export interface MaquinaScreenProps {
   /** O ativo aberto, quando outra tela pediu. */
   readonly assetTag: string | null;
   readonly onSelect: (assetTag: string | null) => void;
+  /** Leva ao simulador, pelo botão do canto da cena. */
+  readonly onOpenSimulacao: () => void;
 }
 
-export function MaquinaScreen({ gateway, assetTag, onSelect }: MaquinaScreenProps) {
+/**
+ * De que seção da máquina é cada área do Processo, para a câmera.
+ *
+ * As dez áreas do Processo são o recorte de quem opera; os enquadramentos da
+ * cena são o recorte de quem olha. Seis coincidem e têm vista própria. As
+ * outras quatro — preparo, caixa de entrada, formação e prensas — não têm: o
+ * preparo fica fora da máquina (é a casa de massa) e as três primeiras seções
+ * ainda não foram modeladas em detalhe, então o cartão leva à visão geral em
+ * vez de a um enquadramento que não existe.
+ */
+const VISTA_DA_AREA: Readonly<Record<string, string>> = {
+  'pré-secagem': 'pre-dryer',
+  'speed sizer': 'speed-sizer',
+  'pós-secagem': 'post-dryer',
+  calandra: 'calender',
+  qcs: 'scanner-2',
+  pope: 'pope-reel',
+};
+
+export function MaquinaScreen({
+  gateway,
+  assetTag,
+  onSelect,
+  onOpenSimulacao,
+}: MaquinaScreenProps) {
   const selected = assetTag ? assetByTag(MP1, assetTag) : null;
 
   const [view, setView] = useState<SceneView>(() =>
@@ -77,10 +106,24 @@ export function MaquinaScreen({ gateway, assetTag, onSelect }: MaquinaScreenProp
 
   const assetData = useAssetDetail(assetTag, fetchers);
 
+  const alarmes = useResource(
+    useCallback((signal: AbortSignal) => gateway.alarms({}, signal), [gateway]),
+  );
+  const estados = sectionStates(alarmes.data?.alarms ?? []);
+
+  /** Leva a câmera à seção, se ela tiver enquadramento próprio. */
+  const focar = useCallback((area: string) => {
+    const id = VISTA_DA_AREA[area];
+    const vista = SCENE_VIEWS.find((candidate) => candidate.id === id) ?? DEFAULT_VIEW;
+    setView(vista);
+    globalThis.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   return (
     <>
       <PageHeader
         title="Máquina"
+        index={[{ id: 'mq-secoes', label: 'Estado por seção' }]}
         context={
           <>
             cena navegável, gerada do modelo declarativo ·{' '}
@@ -89,85 +132,148 @@ export function MaquinaScreen({ gateway, assetTag, onSelect }: MaquinaScreenProp
           </>
         }
       />
-      <header className="mb-3 flex items-center gap-4">
-        <button
-          type="button"
-          onClick={() => {
-            setSteam((ligado) => !ligado);
-          }}
-          aria-pressed={steam}
-          title="O vapor da capota esconde a secagem, que é o que mais se olha. Fica desligado até alguém pedir."
-          className={`ml-auto h-8 border px-3 text-[13px] ${
-            steam
-              ? 'border-action text-fg'
-              : 'border-line-strong text-fg-2 hover:border-action hover:text-fg'
-          }`}
-        >
-          Vapor
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setPlaying((running) => !running);
-          }}
-          aria-pressed={!playing}
-          className="h-8 border border-line-strong px-3 text-[13px] text-fg-2 hover:border-action hover:text-fg"
-        >
-          {playing ? 'Pausar' : 'Animar'}
-        </button>
-      </header>
+      {/*
+        A cena ocupa a largura inteira, e os controles ficam **dentro** dela.
 
-      <div className="flex min-h-0 flex-1 gap-4 max-lg:flex-col">
-        <nav
-          aria-label="Ir para"
-          className="flex shrink-0 flex-col gap-0.5 text-sm max-lg:flex-row max-lg:flex-wrap"
-        >
-          {SCENE_VIEWS.map((candidate) => (
-            <button
-              key={candidate.id}
-              type="button"
-              onClick={() => {
-                setView(candidate);
+        Antes havia uma coluna de navegação de 200 px à esquerda, uma barra de
+        botões acima e um painel de 384 px à direita quando algo estava
+        escolhido: a cena recebia o que sobrava, e numa tela de 1.280 px sobrava
+        menos da metade. A Fase 4 pede o contrário — "3D em tela cheia, sem
+        painéis por cima" —, e é o que o protótipo faz: os enquadramentos viram
+        um seletor no canto de cima à esquerda, os três botões ficam no canto
+        oposto, a dica fica embaixo, e o painel do ativo escolhido desce para
+        **abaixo** da cena, onde não cobre nada.
+      */}
+      <section
+        aria-label="Cena da máquina"
+        className="relative h-[calc(100vh-170px)] min-h-[420px] overflow-hidden border border-line"
+      >
+        <Suspense fallback={<SceneLoading />}>
+          <MachineScene view={view} state={sceneState} />
+        </Suspense>
+
+        <div className="absolute top-3.5 left-3.5 flex items-center gap-3">
+          <label className="flex items-center gap-2 border border-line bg-chrome/90 px-2.5 py-1.5 text-[13px] text-fg">
+            <span className="sr-only">Enquadramento da cena</span>
+            <select
+              value={view.id}
+              onChange={(event) => {
+                const escolhida = SCENE_VIEWS.find(
+                  (candidate) => candidate.id === event.target.value,
+                );
+                if (escolhida) setView(escolhida);
               }}
-              aria-current={candidate.id === view.id}
-              className={`flex min-h-10 items-center justify-between gap-3 border-l-2 px-2.5 py-1.5 text-left text-[13px] ${
-                candidate.id === view.id
-                  ? 'border-action bg-hover text-fg'
-                  : 'border-transparent text-fg-2 hover:bg-hover hover:text-fg'
-              }`}
+              className="bg-transparent text-[13px] text-fg outline-none"
             >
-              {candidate.label}
-              {candidate.hint && (
-                <small className="font-mono text-[11px] text-fg-3">{candidate.hint}</small>
-              )}
-            </button>
-          ))}
-        </nav>
-
-        <div className="relative min-h-80 min-w-0 flex-1 overflow-hidden border border-line">
-          <Suspense fallback={<SceneLoading />}>
-            <MachineScene view={view} state={sceneState} />
-          </Suspense>
-
-          {!selected && (
-            <p className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 border border-line bg-panel/90 px-3 py-1.5 text-[12px] text-fg-2">
-              Arraste para girar · role para zoom · clique num mancal
-            </p>
-          )}
+              {SCENE_VIEWS.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.label}
+                  {candidate.hint ? ` · ${candidate.hint}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="text-[12px] text-fg-3 max-largo:hidden">
+            clique num mancal · role a página para o estado das seções
+          </span>
         </div>
 
-        {selected && (
-          <div className="w-96 shrink-0 border-l border-line pl-4 max-lg:w-full max-lg:border-l-0 max-lg:pl-0">
-            <AssetPanel
-              asset={selected}
-              data={assetData}
-              onClose={() => {
-                onSelect(null);
-              }}
-            />
-          </div>
-        )}
-      </div>
+        <div className="absolute top-3.5 right-3.5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSteam((ligado) => !ligado);
+            }}
+            aria-pressed={steam}
+            title="O vapor da capota esconde a secagem, que é o que mais se olha. Fica desligado até alguém pedir."
+            className={`h-8 border bg-chrome/90 px-3 text-[13px] ${
+              steam
+                ? 'border-action text-fg'
+                : 'border-line-strong text-fg-2 hover:border-action hover:text-fg'
+            }`}
+          >
+            Vapor
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPlaying((running) => !running);
+            }}
+            aria-pressed={!playing}
+            className="h-8 border border-line-strong bg-chrome/90 px-3 text-[13px] text-fg-2 hover:border-action hover:text-fg"
+          >
+            {playing ? 'Pausar' : 'Animar'}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSimulacao}
+            className="h-8 border border-line-strong bg-chrome/90 px-3 text-[13px] text-fg-2 hover:border-action hover:text-fg"
+          >
+            Abrir no simulador
+          </button>
+        </div>
+
+        <p className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 border border-line bg-chrome/90 px-3 py-1.5 text-[12px] text-fg-2">
+          Arraste para girar · role sobre a cena para zoom · ↓ role a página
+        </p>
+      </section>
+
+      {selected ? (
+        <div className="mt-4">
+          <AssetPanel
+            asset={selected}
+            data={assetData}
+            onClose={() => {
+              onSelect(null);
+            }}
+          />
+        </div>
+      ) : null}
+
+      <PageSection id="mq-secoes">
+        <SectionTitle title="Estado por seção" hint="clique para focar a câmera" />
+        <ul className="grid gap-2 grid-cols-2 largo:grid-cols-5">
+          {estados.map((estado) => {
+            const pior = estado.out[0]?.priority ?? null;
+            const temVista = VISTA_DA_AREA[estado.id] !== undefined;
+            return (
+              <li key={estado.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    focar(estado.id);
+                  }}
+                  title={
+                    temVista
+                      ? `Enquadrar ${estado.label} na cena`
+                      : `${estado.label} ainda não tem enquadramento próprio: a câmera volta à visão geral`
+                  }
+                  className={`flex h-full w-full flex-col gap-1 border px-3 py-2.5 text-left hover:bg-hover ${
+                    pior === 1 ? 'border-alarm-1/60' : pior ? 'border-alarm-3/60' : 'border-line'
+                  }`}
+                >
+                  <span className="text-[13px] leading-tight break-words text-fg">
+                    {estado.label}
+                  </span>
+                  <span
+                    className={`text-[11px] ${estado.out.length > 0 ? 'text-alarm-3' : 'text-fg-3'}`}
+                  >
+                    {estado.out.length === 0
+                      ? 'tudo dentro'
+                      : `${String(estado.out.length)} fora da faixa`}
+                  </span>
+                  <span className="font-mono text-[10px] text-fg-3">
+                    {estado.out
+                      .slice(0, 2)
+                      .map((item) => item.tag)
+                      .join(' · ') || '—'}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </PageSection>
     </>
   );
 }

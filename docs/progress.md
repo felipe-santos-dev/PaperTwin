@@ -5014,3 +5014,144 @@ apps/web/e2e/tendencia.spec.ts
 reference/revisao.md
 docs/progress.md
 ```
+
+## Telas 5 a 8 no layout novo — Fase 4
+
+As quatro últimas telas do layout novo: Mancais, Rondas, Notas e Máquina. O
+padrão é o das telas 1 a 4 — cabeçalho com os números e o índice da página, uma
+seção principal, seções com título e explicação embaixo, nada rolando por
+dentro —, e aqui ele é aplicado às telas que tinham a pior relação entre o que
+mostram e o espaço que usavam.
+
+Antes das telas, os **seis pontos da revisão da Fase 3** foram corrigidos. Eles
+estão descritos um a um, com as medidas de antes e depois, em
+`reference/relatorio-fase-4.md`; o resumo é que cinco eram de largura (rótulo
+em cima de rótulo, nome cortado, linha quebrada) e um era de repetição (a
+palavra "Tendência" duas vezes em dezesseis pixels).
+
+O que o e2e achou **depois** disso está em "O que o e2e achou", no fim: cinco
+falhas, três delas defeitos de verdade que só aparecem numa largura. Nenhuma
+das quatro telas esteve pronta antes dessa passagem.
+
+### 5 Mancais
+
+**O detalhe virou coluna fixa e ganhou ações.** A lista e o detalhe dividem a
+seção principal, e o detalhe é `sticky top-0`: rolar a lista de 98 mancais não
+leva o detalhe embora. O detalhe passou a ter três botões — "Abrir nota NM-…",
+"Ver na máquina" e "Histórico de rondas" —, que são as três coisas que alguém
+faz depois de olhar um mancal em zona C ou D. O "Ver na máquina" é a travessia
+nova: ele leva o ativo escolhido para a tela da Máquina, e isso exigiu um
+`onOpenMachine` no `App.tsx`, porque a tela de Mancais não conhece a da Máquina.
+
+**O painel "Agora" entrou na grade de estatísticas**, que passou de duas para
+três colunas. Os rótulos de projeção encurtaram — "até a zona D" e "até 85 °C",
+em vez da frase inteira —, porque numa coluna de um terço a frase quebrava em
+três linhas e o número, que é o que se lê, descia para o fim.
+
+**A dispersão vibração × temperatura é nova** (`mancais/Dispersao.tsx`): um
+ponto por mancal, o canto de cima à direita sombreado, e as linhas tracejadas
+da fronteira C→D e da temperatura de atenção. Ela responde uma pergunta que a
+lista ordenada não responde — _quem está quente **e** vibrando ao mesmo tempo_ —
+e cada ponto é clicável, então ela também é um jeito de escolher o mancal.
+
+### 6 Rondas
+
+**As rondas do dia viraram um segmentado no cabeçalho**, com a hora de início de
+cada uma, e ele só aparece quando há mais de uma ronda — um segmentado de um
+botão só é decoração. A ronda escolhida ocupa a seção principal, com o detalhe
+do ponto `sticky` ao lado.
+
+**"Campo × online" é a seção nova** (`rondas/CampoOnline.tsx`): um gráfico de
+halteres, um ponto por medição, com a leitura de campo e a do sensor online nos
+dois extremos e a faixa cinza da diferença esperada ancorada na leitura de
+campo. Quando a diferença passa do esperado, a linha fica rosa. Os pontos sem
+TAG online dizem "sem sensor online" em vez de desenharem um haltere de um lado
+só — a ausência de sensor é informação, não um zero.
+
+Esse gráfico é o que transforma a ronda de registro em verificação: ele compara
+o que a pessoa leu no campo com o que o sistema diz, que é a única maneira de a
+ronda apontar um instrumento descalibrado.
+
+### 7 Notas
+
+**Os indicadores do mês são a seção nova** (`notas/Indicadores.tsx`), com três
+painéis sobre os últimos 28 dias: notas abertas por semana (barras empilhadas
+por origem), dias até encerrar (mediana por prioridade) e os seis equipamentos
+com mais notas. A janela de 28 dias é escolha nossa — quatro semanas cheias, que
+é o que faz a comparação semana a semana ter sentido.
+
+A mediana, e não a média, para os dias até encerrar: uma nota que ficou aberta
+três meses puxa a média para um número que não descreve nenhuma nota real.
+
+**"Nova nota" não entrou**, e é decisão: o protótipo tem o botão, o prompt da
+Fase 4 não o pede, e não há rota de criação na API. Um botão que não cria nota é
+pior que a ausência dele.
+
+### 8 Máquina
+
+**A cena ocupa a tela, de borda a borda.** Ela é `h-[calc(100vh-170px)]` com
+piso de 420 px, e os três grupos de sobreposição ficam dentro dela — é a tela em
+que o desenho _é_ o conteúdo, e um painel com moldura em volta da cena só
+roubava pixels dela. O painel do ativo desceu para baixo da cena.
+
+**Os dez cartões de seção viraram a seção de baixo**, cada um com o estado
+daquele trecho vindo de `sectionStates` e dos alarmes em pé. Clicar num cartão
+chama `focar(area)`, que troca a vista da cena e sobe a página — seis das dez
+áreas têm vista própria; as outras quatro não têm câmera definida e o cartão
+leva à vista geral.
+
+**"Abrir no simulador"** é a outra travessia nova, pelo `onOpenSimulacao`.
+
+### O que o e2e achou
+
+Cinco falhas em 210. Três são defeitos de verdade, e as três têm a **mesma
+causa de fundo**: usar a largura da janela como régua de um painel que não
+ocupa a janela inteira.
+
+1. **Processo, 1280×720 — o "×" do chip cortado em 7 px.** Com as abas dentro do
+   título da Tendência, sobram 80 px para a fila de TAGs, que precisa de 156. A
+   fila media isso certo; quem estourava era um piso de "mostre sempre uma TAG".
+   E não era distância de aparar rótulo: o cabeçalho ficou com cinco coisas e
+   espaço para quatro. **A fila desceu para uma linha própria no topo do corpo
+   do painel**, com a largura inteira e todas as TAGs visíveis, como no
+   protótipo — e com isso saíram a régua invisível que media os chips, a conta
+   de quantas cabem, o `ResizeObserver` e o "+N" com a lista dele. Está contado
+   inteiro, com a mudança de seletor nos testes, em `reference/relatorio-fase-4.md`.
+2. **Mancais, 1440×900 — a miniatura 98 px fora do painel.** A grade larga da
+   lista pede 736 px e dependia do breakpoint `largo:`, que é de janela de
+   1.440 px; mas a lista divide a tela com o detalhe, e ali o painel tem 664 px.
+   Virou consulta de contêiner (`@container` no corpo do painel,
+   `@min-[760px]:` na grade): quem decide é a largura do painel.
+3. **Mancais, 1920×1080 — o mapa 2D cortado em 103 px.** `h-[320px]` no painel
+   do mapa, que é uma vista lateral cuja altura sai da largura: a 1.920 px o
+   desenho pede 353 px e sobravam 250. Virou `min-h-[320px]`, e não oscila
+   porque o mapa achata o exagero vertical até 1,5× e aí a caixa medida é
+   exatamente a altura pedida.
+4. **Notas — dois painéis com "Aberta" no nome.** Correção do lado do teste, e
+   dita como tal: o painel novo "Notas abertas por semana" passou a casar com
+   `getByRole('region', { name: 'Aberta' })`. O seletor ganhou `exact: true`; as
+   duas afirmações seguintes continuam idênticas.
+5. **Máquina, 1920×1080 — o `page.evaluate` estourou os 90 s.** Carga, não
+   layout: o teste não chegou a medir. A 1.280 px o mesmo teste passa em 14,3 s.
+   A suíte foi separada em duas corridas, como combinado:
+   `test:e2e:sem-cena` (`--grep-invert maquina`) e `test:e2e:cena`
+   (`--grep maquina`).
+
+### E o que só as capturas pegaram
+
+Duas legendas cortadas a 1.280 px, que o detector de texto cortado do
+`largura.spec` não vê porque ele cobra cabeçalho de painel e estas estão no
+corpo. As duas são decisão minha de quando montei a tela, e as duas fazem o que
+o ponto 2 da revisão proibiu.
+
+Em **Mancais**, dois cabeçalhos de coluna com `truncate` liam "ISO 20816-3 ·
+zonas A …" e "temperatura…" — o corte comia justamente a parte que explica.
+Agora o qualificador some inteiro abaixo de 760 px de painel, em vez de ser
+cortado pela metade, pela mesma régua `@container` que posiciona a lista e o
+detalhe. Em **Rondas**, a legenda das etapas passava por `slice(0, 4)` e as
+seis liam "Pré-." e "Pós-.", que se distinguem por uma letra numa linha do
+tempo feita para dizer por onde a ronda passou; o nome sai inteiro, e quebra
+linha no que não couber.
+
+A Simulação também corta nome a 1.280 px e ficou como está: é a tela 9, a única
+ainda no layout antigo, e é o trabalho das Fases 6 a 8.

@@ -30,4 +30,11 @@ export * from './noise';
 export * from './operating-point';
 export * from './pi';
 export * from './process-engine';
+/*
+  O motor de cenários vem por subcaminho próprio, e não daqui.
+
+  Ele é da tela do Simulador, e só dela: `@mp1/shared/simulation/scenario`. Se
+  entrasse neste barril, a API — que importa `@mp1/shared/simulation` inteiro —
+  carregaria o catálogo de entradas e saídas da tela sem usar nada dele.
+*/
 export * from './what-if';

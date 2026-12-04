@@ -67,10 +67,44 @@ function inherit(): FopdtRelation[] {
   });
 }
 
-/** Todas as relações: as do CSV e as herdadas. */
+/**
+ * Relações que a pesquisa não tem, e sem as quais a rede fica partida.
+ *
+ * A umidade antes da colagem (`AIC-901`) é saída de duas relações medidas — o
+ * vapor do grupo principal e a carga da prensa de sapata —, e não é entrada de
+ * nenhuma. Na máquina ela é: a água que entra no Speed Sizer sai pela umidade
+ * final, com o atraso do trecho entre os dois scanners. Sem essa ligação, mexer
+ * no vapor do G4 não chega à `AIC-903` e o simulador responde "não muda nada" a
+ * uma mudança que na máquina move a propriedade final do papel.
+ *
+ * Os números são **estimados**, e é por isso que a origem é `assumed`: o ganho
+ * de 0,35 % por % é o arraste que sobra depois da pós-secagem, e o atraso de
+ * 25 s com τ de 30 s é o tempo de folha entre a colagem e o scanner final no
+ * ponto de operação (1.250 m/min). Se a pesquisa trouxer essa relação medida, é
+ * ela que vale — esta linha sai.
+ */
+const ESTIMADAS: readonly FopdtRelation[] = Object.freeze([
+  {
+    id: 'e1',
+    input: 'AIC-901',
+    output: 'AIC-903',
+    zoned: false,
+    step: { value: 0.1, unit: '%' },
+    kp: 0.35,
+    kpUnit: '% por %',
+    deadTimeS: 25,
+    tauS: 30,
+    note: 'umidade que entra na colagem chega à final; estimada, sem medição da pesquisa',
+    derivedFrom: null,
+    source: 'assumed',
+  },
+]);
+
+/** Todas as relações: as do CSV, as herdadas e as estimadas. */
 export const PROCESS_RELATIONS: readonly FopdtRelation[] = Object.freeze([
   ...CSV_RELATIONS,
   ...inherit(),
+  ...ESTIMADAS,
 ]);
 
 const BY_ID = new Map(PROCESS_RELATIONS.map((relation) => [relation.id, relation]));

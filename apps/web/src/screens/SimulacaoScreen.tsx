@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { WhatIfChange } from '@mp1/shared/simulation';
+import { MODEL_RELATIONS } from '@mp1/shared/simulation/scenario';
 
 import { PageHeader } from '../ui/PageHeader';
 import { PageSection } from '../ui/SectionTitle';
@@ -102,13 +103,26 @@ export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) 
       <PageHeader
         title="Simulador de processo"
         context={
+          /*
+            Dois números, e eram um só — o defeito que o acabamento pegou.
+
+            A linha dizia "modelo FOPDT com 23 relações", e 23 é o recorte do
+            cenário; o modelo carrega 28. Dizer "23 das 28" conta a verdade
+            inteira em três palavras e não deixa a tela contradizer a decisão
+            5.1, que mandou carregar tudo e filtrar na hora de simular.
+
+            A frase de abertura saiu junto. Ela cabia em 1920 e cortava em
+            1280 — a linha terminava em "malhas e…", e um contexto cortado é
+            pior que contexto nenhum, porque esconde o número do fim. O que
+            ela dizia ("mude uma variável e veja o efeito andar") é o que os
+            painéis logo abaixo já mostram fazendo.
+          */
           <>
-            Mude uma ou várias variáveis e veja o efeito andar pela máquina ·{' '}
             <b className="font-mono font-semibold text-fg">{moves.length}</b>{' '}
-            {moves.length === 1 ? 'mudança' : 'mudanças'} · modelo FOPDT com{' '}
-            <b className="font-mono font-semibold text-fg">{causa.total}</b> relações,{' '}
-            <b className="font-mono font-semibold text-fg">{causa.comFonte}</b> usadas com fonte ·
-            malhas em {mode}
+            {moves.length === 1 ? 'mudança' : 'mudanças'} ·{' '}
+            <b className="font-mono font-semibold text-fg">{causa.total}</b> das{' '}
+            <b className="font-mono font-semibold text-fg">{MODEL_RELATIONS}</b> relações do modelo
+            FOPDT · malhas em {mode}
           </>
         }
         index={[
@@ -199,7 +213,23 @@ export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) 
         de 1.280 px as três lado a lado espremeriam as barras a ponto de a régua
         deixar de ser régua.
       */}
-      <div className="grid min-h-[600px] grid-cols-1 items-start gap-3.5 xl:grid-cols-[340px_minmax(0,1fr)_380px]">
+      {/*
+        As colunas laterais encolhem abaixo de 1.500, como no protótipo.
+
+        A fila de nove seções do mapa divide a largura da coluna do meio, e a
+        1.280 com as laterais em 340 e 380 px sobravam ~430 px para ela — 40 px
+        por caixa, menos que uma TAG. O protótipo já previa isto na sua
+        `@media (max-width:1500px)`: 280 e 300 px, que devolvem 160 px ao meio
+        e põem a caixa em ~60 px, o bastante para TAG e Δ. Aqui a volta às
+        larguras cheias é em `2xl` (1.536 px) em vez dos 1.500 do protótipo:
+        é um ponto de corte que o Tailwind já tem e ordena certo, e entre
+        1.500 e 1.536 px nada acontece que valha um ponto de corte só dele.
+
+        Encolher as laterais não lhes custa nada: "Mudanças do cenário" tem um
+        cartão por mudança, que é tão largo quanto a coluna, e a barra de
+        especificação da enroladeira é uma régua, que lê igual em 300 ou 380.
+      */}
+      <div className="grid min-h-[600px] grid-cols-1 items-start gap-3.5 xl:grid-cols-[280px_minmax(0,1fr)_300px] 2xl:grid-cols-[340px_minmax(0,1fr)_380px]">
         <Mudancas
           moves={moves}
           mode={mode}

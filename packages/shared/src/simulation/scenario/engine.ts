@@ -132,6 +132,27 @@ export function scenarioRelations(): readonly FopdtRelation[] {
 }
 
 /**
+ * Quantas relações o modelo carrega, que não é quantas este recorte usa.
+ *
+ * São dois números, e confundi-los foi um defeito de tela: o cabeçalho dizia
+ * "modelo FOPDT com 23 relações", e 23 é o tamanho do **recorte**, não do
+ * modelo. O modelo carrega 28.
+ *
+ * A decisão 5.1 da Fase 0 (`docs/fase-0-levantamento.md`) pedia exatamente o
+ * que está aqui: "carregar as 27 e deixar o filtro de cenário esconder as que
+ * não participam". As 27 dela são as 26 do CSV da pesquisa mais a estimada
+ * `AIC-901 → AIC-903`; a 28ª é a herdada `5d` (`PIC-712 → AIC-903`), que
+ * nasceu depois daquela decisão, na Fase 1. Nenhuma relação falta — o que
+ * faltava era a tela dizer de qual dos dois números estava falando.
+ *
+ * Das cinco que o recorte deixa de fora, uma é a zonada `ZIC-205 → AIC-902`,
+ * que a própria decisão manda guardar só no motor porque a tela não mostra
+ * perfil CD; as outras quatro são as 16, 17 e 18 do CSV e a herdada, e ficam
+ * fora porque uma ponta delas não está no catálogo do cenário.
+ */
+export const MODEL_RELATIONS = PROCESS_RELATIONS.length;
+
+/**
  * Sintonia lambda de uma malha, a partir da relação MV → PV.
  *
  * `Kc = τ / (K · (λ + θ))` e `Ti = τ`. É a sintonia que o protótipo usa e a que

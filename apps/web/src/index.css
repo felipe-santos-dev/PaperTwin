@@ -71,6 +71,17 @@
   --color-action: #4f8cff;
   --color-action-hover: #7faaff;
 
+  /* o controle que age sozinho: setpoint e ação de malha, no Simulador.
+
+     Ela não é "mais uma cor": no simulador as três origens de uma mudança —
+     setpoint (ordem ao controle), atuador (a mão na válvula) e perturbação
+     (ninguém controla) — produzem curvas parecidas e querem dizer coisas
+     diferentes, e a cor é o que as separa. Azul já é a interação e âmbar já é
+     o alarme médio, então o setpoint ficou com esta. Faltava no tema desde a
+     Fase 6: `text-violet` não existia como classe e `var(--color-violet)` não
+     resolvia, então o que devia ser violeta saía sem cor nenhuma. */
+  --color-violet: #a78bfa;
+
   /* alarme por prioridade: 1 alta, 2 média, 3 baixa */
   --color-alarm-1: #f2555a;
   --color-alarm-2: #f5a524;

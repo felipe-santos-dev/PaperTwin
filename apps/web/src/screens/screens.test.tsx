@@ -1210,19 +1210,94 @@ describe('Simulação', () => {
     expect(screen.getByText('/ 60:00')).toBeInTheDocument();
   });
 
-  it('clicar numa variável da tabela destaca o gráfico dela', async () => {
+  /**
+   * A tabela de relações é a prestação de contas, e ela tem de fechar.
+   *
+   * "n de 23 relações · m com fonte" é o que separa este simulador de uma
+   * animação, e por isso os três números não podem ser enfeite: a contagem de
+   * linhas da tabela tem de ser a mesma do cabeçalho, e a de "com fonte" tem de
+   * ser a das linhas que dizem "pesquisa B".
+   */
+  it('a tabela de relações fecha com a contagem do cabeçalho', () => {
     render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    const tabela = screen.getByRole('table', { name: 'Variáveis alcançadas' });
-    const linha = within(tabela)
-      .getAllByRole('row')
-      .find((row) => row.textContent?.includes('AIC-902'));
-    expect(linha).toBeDefined();
+    const painel = screen.getByRole('region', { name: 'Relações usadas' });
+    const tabela = within(painel).getByRole('table', {
+      name: 'Relações do modelo usadas neste cenário',
+    });
+    // a primeira é a dos cabeçalhos de coluna
+    const linhas = within(tabela).getAllByRole('row').slice(1);
+    expect(linhas.length).toBeGreaterThan(0);
 
-    await userEvent.click(linha as HTMLElement);
+    expect(painel.textContent).toContain(`${String(linhas.length)} de 23`);
 
-    const faixa = screen.getByRole('img', { name: 'Previsão de Gramatura · scanner final' });
-    expect(faixa.closest('button')).toHaveAttribute('aria-pressed', 'true');
+    const comFonte = linhas.filter((linha) => linha.textContent?.includes('pesquisa B')).length;
+    // o contexto do painel mistura texto e <span>, então a leitura é do nó inteiro
+    expect(painel.textContent).toContain(`${String(comFonte)} com fonte`);
+  });
+
+  /**
+   * "Fixar como B" é um botão que muda de nome, porque ele é um interruptor.
+   *
+   * Um botão que diga sempre "Fixar como B" e já tenha um B fixado mente sobre o
+   * estado da tela: o segundo clique apagaria a curva âmbar sem avisar.
+   */
+  it('"Fixar como B" vira "Limpar B" e a pilha ganha a legenda do B', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const botao = screen.getByRole('button', { name: 'Fixar como B' });
+    expect(botao).toHaveAttribute('aria-pressed', 'false');
+
+    await userEvent.click(botao);
+
+    const limpar = screen.getByRole('button', { name: 'Limpar B' });
+    expect(limpar).toHaveAttribute('aria-pressed', 'true');
+    // o efeito aparece na pilha, que é onde a curva âmbar vai
+    const curvas = screen.getByRole('region', { name: 'Resposta no tempo' });
+    expect(within(curvas).getByText('B fixado')).toBeInTheDocument();
+  });
+
+  /**
+   * Um cartão pronto carrega o cenário **e** anda com o relógio.
+   *
+   * Carregar e ficar em 00:00 mostraria o mapa apagado: a pessoa clicaria em
+   * "Subir a velocidade" e veria nada acontecer, que é a tela parecendo quebrada
+   * justamente para quem está aprendendo a usá-la.
+   */
+  it('um cenário pronto carrega as mudanças e já reproduz', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const cartoes = screen.getByRole('region', { name: 'Cenários prontos' });
+    await userEvent.click(within(cartoes).getByRole('button', { name: /Mais carga na calandra/ }));
+
+    const mudancas = screen.getByRole('region', { name: 'Mudanças do cenário' });
+    expect(within(mudancas).getByText('WIC-801')).toBeInTheDocument();
+
+    const barra = screen.getByRole('group', { name: 'Reprodução do cenário' });
+    expect(within(barra).getByRole('button', { name: /^Pausar/ })).toBeInTheDocument();
+  });
+
+  /**
+   * Em automático, a resposta para uma propriedade com malha é o setpoint.
+   *
+   * Mexer na vazão de massa para corrigir a gramatura é empurrar contra o
+   * controle: a malha devolve a PV ao setpoint e o cenário termina onde começou.
+   * A lista põe o setpoint em primeiro lugar, e é o que este teste cobra.
+   */
+  it('o modo objetivo oferece o setpoint primeiro quando a propriedade tem malha', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const controles = screen.getByRole('region', { name: 'Quero mudar' });
+    await userEvent.click(within(controles).getByRole('button', { name: /Umidade final/ }));
+
+    const alvo = within(controles).getByRole('slider', { name: /Valor de objetivo/ });
+    fireEvent.change(alvo, { target: { value: '4.60' } });
+
+    const opcoes = screen.getByRole('region', { name: 'Opções' });
+    const primeira = within(opcoes).getAllByRole('listitem')[0];
+    expect(primeira).toBeDefined();
+    expect(primeira).toHaveTextContent('AIC-903-SP');
+    expect(primeira).toHaveTextContent('setpoint');
   });
 
   /**
@@ -1372,10 +1447,21 @@ describe('Simulação', () => {
   it('clicar numa seção do mapa filtra as curvas de baixo', async () => {
     render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    const antes = screen.getAllByRole('img', { name: /^Previsão de/ }).length;
-    await userEvent.click(screen.getByRole('button', { name: /Preparo/ }));
+    const painel = () => screen.getByRole('region', { name: 'Resposta no tempo' });
+    const antes = within(painel()).getByRole('img', { name: /^Resposta no tempo de/ });
+    const quantas = /de (\d+) vari/.exec(antes.getAttribute('aria-label') ?? '')?.[1];
+    expect(Number(quantas)).toBeGreaterThan(1);
 
-    expect(screen.getAllByRole('img', { name: /^Previsão de/ }).length).toBeLessThan(antes);
+    await userEvent.click(screen.getByRole('button', { name: /QCS · enroladeira/ }));
+
+    const depois = within(painel()).getByRole('img', { name: /^Resposta no tempo de/ });
+    const agora = /de (\d+) vari/.exec(depois.getAttribute('aria-label') ?? '')?.[1];
+    expect(Number(agora)).toBeLessThan(Number(quantas));
+
+    // e o chip com × é o único caminho de volta, porque o mapa ficou acima da dobra
+    await userEvent.click(within(painel()).getByRole('button', { name: /QCS · enroladeira ×/ }));
+    const voltou = within(painel()).getByRole('img', { name: /^Resposta no tempo de/ });
+    expect(/de (\d+) vari/.exec(voltou.getAttribute('aria-label') ?? '')?.[1]).toBe(quantas);
   });
 });
 

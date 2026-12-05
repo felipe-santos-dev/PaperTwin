@@ -26,8 +26,24 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** O mapa, onde a frase do cenário mora desde a Fase 6. */
 const mapa = (page: Page) => page.getByRole('region', { name: 'Mapa de propagação' });
-/** O painel das curvas, que continua desenhando uma série por variável. */
-const curvas = (page: Page) => page.getByRole('region', { name: 'Resposta prevista' });
+/**
+ * A pilha de faixas, que na Fase 7 substituiu o painel de curvas próprio.
+ *
+ * O painel trocou de nome ("Resposta prevista" → "Resposta no tempo") e o
+ * desenho passou a ser um `Lanes` só, com um `aria-label` para a pilha inteira,
+ * em vez de um SVG por variável. A asserção não enfraqueceu: ela continua
+ * cobrando que a previsão apareça desenhada sem rede, e agora a contagem de
+ * variáveis sai do próprio rótulo.
+ */
+const curvas = (page: Page) => page.getByRole('region', { name: 'Resposta no tempo' });
+
+/** Quantas variáveis a pilha está desenhando, lido do rótulo do desenho. */
+async function quantasFaixas(page: Page): Promise<number> {
+  const rotulo = await curvas(page)
+    .locator('svg[aria-label^="Resposta no tempo de"]')
+    .getAttribute('aria-label');
+  return Number(/de (\d+) vari/.exec(rotulo ?? '')?.[1] ?? '0');
+}
 
 /**
  * A frase do cenário, e só ela.
@@ -63,7 +79,7 @@ test('a previsão não passa pela rede, nem com a API no ar', async ({ page }) =
   await expect(frase(page)).toBeVisible({ timeout: 60_000 });
 
   expect(chamadas, 'a rota de previsão não foi chamada').toEqual([]);
-  expect(await curvas(page).locator('svg[aria-label^="Previsão de"]').count()).toBeGreaterThan(0);
+  expect(await quantasFaixas(page), 'a pilha desenha a previsão').toBeGreaterThan(0);
 });
 
 test('a mesma previsão sai com a API no ar e sem ela', async ({ page }) => {
@@ -73,7 +89,7 @@ test('a mesma previsão sai com a API no ar e sem ela', async ({ page }) => {
   await page.goto('/#simulacao');
   await expect(frase(page)).toBeVisible({ timeout: 60_000 });
   const semApi = await frase(page).innerText();
-  const curvasSemApi = await curvas(page).locator('svg[aria-label^="Previsão de"]').count();
+  const curvasSemApi = await quantasFaixas(page);
   expect(curvasSemApi).toBeGreaterThan(0);
 
   // e agora com ela de volta: a tela não lê dado de fora, então a frase é a mesma
@@ -83,7 +99,7 @@ test('a mesma previsão sai com a API no ar e sem ela', async ({ page }) => {
   await expect(frase(page)).toBeVisible({ timeout: 60_000 });
 
   expect(await frase(page).innerText(), 'a frase do cenário é a mesma').toBe(semApi);
-  expect(await curvas(page).locator('svg[aria-label^="Previsão de"]').count()).toBe(curvasSemApi);
+  expect(await quantasFaixas(page), 'a pilha tem as mesmas variáveis').toBe(curvasSemApi);
 });
 
 test('o pedaço do worker não entra no carregamento inicial', async ({ page }) => {

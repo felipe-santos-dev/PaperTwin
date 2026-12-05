@@ -967,9 +967,21 @@ ponta a ponta que derruba a API e cobra que a mesma previsão saia.
 
 ### 17.2 Quantas relações têm fonte, e qual é a estimada
 
-O recorte do simulador é **16 entradas, 12 saídas** (9 delas propriedades finais
-do papel), **2 malhas** (gramatura e umidade final) e **23 relações** de
-primeira ordem com tempo morto.
+São dois números, e confundi-los é fácil: o **modelo** carrega **28 relações**
+de primeira ordem com tempo morto; o **recorte do simulador** usa **23** delas.
+O recorte é **16 entradas, 12 saídas** (9 delas propriedades finais do papel) e
+**2 malhas** (gramatura e umidade final), e é esse recorte que decide quais das
+28 participam. O cabeçalho da tela diz os dois: "23 das 28 relações do modelo
+FOPDT".
+
+As cinco de fora não estão faltando; estão guardadas. Uma é zonada
+(`ZIC-205 → AIC-902`), e a tela não mostra perfil CD. As outras quatro
+(`JIC-101 → AIC-102`, `FIC-107 → LAB-1211`, `WIC-405 → AI-407` e
+`PIC-712 → AIC-903`) têm uma ponta fora do catálogo do cenário. Carregar tudo e
+filtrar na simulação foi a decisão 5.1 da Fase 0, e é o que faz a regra "nada
+pode depender da quantidade de relações" valer.
+
+Das 23 do recorte:
 
 | origem                       | quantas |
 | ---------------------------- | ------: |
@@ -1000,16 +1012,23 @@ versão do fim da Fase 8.
 
 **Tamanho do pacote** (`apps/web/dist/assets/`):
 
-| arquivo              | fim da Fase 6 |               fim da Fase 8 |
-| -------------------- | ------------: | --------------------------: |
-| `index-*.js`         |        399 kB |                  **412 kB** |
-| `three-*.js`         |      1.674 kB |                **1.674 kB** |
-| `react-*.js`         |             — |                      222 kB |
-| `index-*.css`        |             — |                       51 kB |
-| `whatif-worker-*.js` |         75 kB | **75 kB** (morto, ver 17.5) |
+| arquivo              | fim da Fase 6 | fim da Fase 8 |  depois do acabamento |
+| -------------------- | ------------: | ------------: | --------------------: |
+| `index-*.js`         |        399 kB |        412 kB |            **412 kB** |
+| `three-*.js`         |      1.674 kB |      1.674 kB |          **1.674 kB** |
+| `react-*.js`         |             — |        222 kB |            **222 kB** |
+| `index-*.css`        |             — |         51 kB |             **51 kB** |
+| `whatif-worker-*.js` |         75 kB |         75 kB | **deixou de existir** |
+| total de JS          |             — |    2.400,5 kB |        **2.323,8 kB** |
 
 As quatro seções novas da Fase 7 custaram 13 kB no `index`, e o `three` — que é
 três quartos do peso — não é baixado por quem não abre a cena 3D.
+
+O acabamento depois da Fase 8 apagou o caminho morto da previsão pela rede
+(`api/whatif.ts`, `api/whatif-worker.ts`, `gateway.whatIf`, `fetchWhatIf`): são
+**−76,7 kB de JS gerado**, dos quais 75,2 kB eram um pedaço que o empacotador
+publicava e ninguém pedia, e 1,5 kB saíram do `index`, que todo mundo baixa. O
+`index` gzipa em 119,2 kB.
 
 **Tempo até a primeira tela** (mediana de cinco carregamentos de `#turno`, até o
 `<h1>` ficar visível):
@@ -1081,11 +1100,16 @@ build` direto publica o site sem o modo de demonstração, que é como quase
    Se a primeira tela estiver lenta no Pages, conferir se o `three` não voltou
    para o pacote inicial — `e2e/e-se.spec.ts` já cobra o caso irmão, o worker.
 
-### 17.5 O que ficou de pendência
+### 17.5 O caminho morto da previsão, e como ele saiu
 
 `apps/web/src/api/whatif.ts`, `api/whatif-worker.ts`, `gateway.whatIf` e
-`fetchWhatIf` não têm chamador nenhum desde a Fase 6, e desde a Fase 7 nem
-indireto — mas o worker continua sendo empacotado, 75 kB que ninguém importa.
-Apagá-los encosta no `gateway` e na rota `/process/what-if` da API, e a decisão
-de manter ou não a rota (ela pode servir a outro consumidor) não era destas
-fases.
+`fetchWhatIf` ficaram sem chamador desde a Fase 6, e desde a Fase 7 nem
+indireto — e mesmo assim o worker continuava sendo empacotado.
+
+**Saíram no acabamento depois da Fase 8**, com a rota `/process/what-if` do
+`apps/api` mantida: ela pode servir a outro consumidor, e isso é decisão de
+produto. O ganho está em 17.3. O que guarda a remoção é um teste de ponta a
+ponta: durante o uso do Simulador, nenhum pedido pode ter "whatif" no nome nem
+ir a `/process/what-if`.
+
+O relato inteiro está em `reference/relatorio-acabamento.md`.

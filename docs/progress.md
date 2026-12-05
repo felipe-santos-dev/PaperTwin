@@ -5379,3 +5379,44 @@ volta nada, porque quem rola é o elemento `.page` — a regra do layout novo é
 contabilidade das relações (23 no recorte, 22 com fonte na pesquisa B e uma
 estimada, nomeada: `AIC-901 → AIC-903`, K 0,35, θ 25 s, τ 30 s) e um checklist
 de sete pontos para o Pages.
+
+## Acabamento depois da Fase 8
+
+Sete itens de remate sobre o ciclo fechado: nada de funcionalidade nova, só o
+que as capturas da Fase 8 e uma conferência contra o protótipo mostraram
+errado. O relato está em `reference/relatorio-acabamento.md`.
+
+O maior é o mapa de propagação, que voltou ao protótipo: as nove seções numa
+fila só, da esquerda para a direita, apoiadas na linha do papel, com a frente
+de propagação andando nela e o eixo "Quando chega em cada seção" embaixo. A
+grade de duas ou três colunas que a Fase 6 pôs no lugar lia-se como uma tabela
+de seções, e numa tabela "Pré-secagem" aparece à esquerda de "Speed Sizer", que
+é o contrário do que a máquina faz. Para a fila caber em 1.280, as colunas
+laterais encolheram para 280 e 300 px abaixo de 1.536, como o protótipo já
+fazia abaixo de 1.500.
+
+A frase de resultado encurtou: a saída de maior desvio leva a história inteira
+e a segunda vem como coda, o valor no cursor saiu (ele repetia em texto o que a
+barra da enroladeira mostra em posição), os nomes entram em minúscula e com
+artigo tabelado, e todo Δ da tela passou a usar o sinal de menos de verdade
+(U+2212) em vez do hífen do `Intl`.
+
+O marcador da enroladeira agora encosta na ponta da barra em vez de sair dela:
+a posição já estava presa à régua, mas o disco é centrado no ponto, então em
+0 % metade dele ficava fora. A conta da régua virou `naRegua`, em `faixas.ts`,
+com três testes.
+
+**O número das relações estava errado no texto, não no motor.** O modelo carrega
+28 relações e o recorte do cenário usa 23; o cabeçalho chamava 23 de "o modelo".
+As 27 da decisão 5.1 são 26 do CSV mais a estimada, e a 28ª é a herdada `5d`
+(`PIC-712 → AIC-903`), nascida depois daquela decisão. Nenhuma falta: a decisão
+mandava carregar tudo e filtrar na simulação, e é o que o motor faz. O cabeçalho
+passou a dizer "23 das 28 relações do modelo FOPDT" — o que também o fez caber
+em 1.280 sem terminar em reticências.
+
+O caminho morto da previsão pela rede saiu (`api/whatif.ts`,
+`api/whatif-worker.ts`, `gateway.whatIf`, `fetchWhatIf`), com a rota
+`/process/what-if` da API mantida: **−76,7 kB de JS**, dos quais 75,2 kB eram um
+pedaço empacotado que ninguém pedia. O teste que guardava isso era fraco — ele
+passaria sozinho depois da remoção — e virou a afirmação forte: durante o uso do
+Simulador nenhum pedido tem "whatif" no nome nem vai à rota.

@@ -1,245 +1,199 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { processVariable } from '@mp1/shared';
-import { changeableTags, type LoopMode, type WhatIfChange } from '@mp1/shared/simulation';
+import { useMemo, useState } from 'react';
+import type { WhatIfChange } from '@mp1/shared/simulation';
 
-import type { DataGateway } from '../api/gateway';
-import type { WhatIfResponse } from '../api/whatif';
 import { PageHeader } from '../ui/PageHeader';
-import { ResourceState } from '../ui/ResourceState';
-import { useResource } from '../ui/useResource';
+import { PageSection } from '../ui/SectionTitle';
+import { useCenario, type SecaoId } from './simulacao/cenario';
 import { Curvas } from './simulacao/Curvas';
 import { Efeitos } from './simulacao/Efeitos';
-import { arredonda, degrauDe, Entrada, PRESET_INICIAL, type Preset } from './simulacao/Entrada';
-import { frase, ordenar } from './simulacao/frase';
+import { Enroladeira } from './simulacao/Enroladeira';
+// a frase do cenário é do mapa, e só dele: ver o comentário em `frase`, abaixo
+import { Mudancas } from './simulacao/Mudancas';
+import { Playback } from './simulacao/Playback';
+import { Propagacao } from './simulacao/Propagacao';
+import { variaveisDoCenario } from './simulacao/variaveis';
 
 /**
- * Simulação — o "e se" em tela cheia.
+ * Simulador de processo — mude uma variável e veja o efeito andar pela máquina.
  *
- * Na Fase 4 isto era um painel no canto da tela de Processo, e o canto não
- * cabia o que a conta tem a dizer: três gráficos de 56 px e uma frase. Aqui a
- * entrada fica numa coluna estreita, os gráficos tomam o meio e os números
- * ficam à direita, com o caminho de causa e efeito embaixo.
+ * ## O que mudou na Fase 6, e por quê
  *
- * ## A tela nunca abre vazia
+ * A tela pedia a previsão à API e esperava a resposta. A Fase 5 pôs o motor no
+ * navegador, e isso não é uma troca de encanamento: é o que torna esta tela
+ * possível. Com a conta aqui dentro, o cenário inteiro — 721 instantes de cada
+ * série — existe antes de a barra de reprodução andar o primeiro quadro, e o
+ * cursor do tempo passa a ser uma leitura de índice em vez de uma ida à rede.
  *
- * Ao entrar, ela já roda o atalho da velocidade da máquina e mostra o
- * resultado. Uma tela de simulação em branco pede que a pessoa adivinhe o que
- * digitar antes de descobrir o que a tela faz; com um caso em pé, ela mexe no
- * controle deslizante e entende em dois segundos.
+ * Sem isso não haveria barra de reprodução, nem frente de propagação, nem
+ * números que acompanham o cursor: haveria uma fila de pedidos.
  *
- * ## Sem botão "simular"
+ * ## As três colunas
  *
- * Toda mudança de malha, valor, modo ou horizonte dispara a conta sozinha,
- * depois de um intervalo curto desde a última alteração — arrastar o controle
- * deslizante não manda trinta pedidos. Enquanto a nova resposta não chega, a
- * anterior continua na tela: piscar para o vazio a cada tecla seria pior do que
- * mostrar um número com meio segundo de atraso.
+ * Elas respondem a três perguntas, nesta ordem: **o que eu mexi** (esquerda),
+ * **por onde isso anda e quando chega** (centro) e **o que isso faz com o
+ * papel** (direita). A do meio é a maior porque é a única que não cabe em
+ * números, e a da direita é a que paga a conta.
+ *
+ * ## A rolagem
+ *
+ * O protótipo rola dentro do painel das mudanças. Aqui não: a regra do layout
+ * novo é que só a página rola, e o e2e falha se um elemento dentro de `.page`
+ * tiver rolagem própria. Então a coluna cresce com o conteúdo e a página rola,
+ * o que também resolve 1.280×720, onde uma altura fixa de `100vh` menos os
+ * cabeçalhos não deixaria altura para caixa nenhuma.
  *
  * ## O que ela não faz
  *
- * Não escreve. "Aplicar no processo" leva a proposta para o painel de setpoint
- * da tela de Processo, já preenchida — e lá o motivo é obrigatório e a escrita
- * entra no registro auditado, como sempre foi.
+ * Não escreve. O rodapé da coluna da esquerda diz isso o tempo todo, e não num
+ * aviso que se fecha: é a pergunta que alguém de operação faz ao ver uma tela
+ * que mexe em setpoint.
  */
 
-/** Quanto tempo sem mexer antes de recalcular. */
-const ESPERA_MS = 320;
-
-/** Pontos por série: mais do que a tela tem pixels não melhora o desenho. */
-const PONTOS = 120;
-
 export interface SimulacaoScreenProps {
-  readonly gateway: DataGateway;
   /** A malha que a tela abre, quando se chega por "Simular esta malha". */
   readonly loop?: string | null;
   /** Leva a proposta para o painel de setpoint, em Processo. */
   readonly onApply: (change: WhatIfChange) => void;
 }
 
-export function SimulacaoScreen({ gateway, loop = null, onApply }: SimulacaoScreenProps) {
-  const valores = useResource(
-    useCallback((signal: AbortSignal) => gateway.processValues({}, signal), [gateway]),
-  );
-
-  return (
-    <ResourceState resource={valores} label="os valores do processo">
-      {(data) => (
-        <Simulador
-          key={loop ?? 'inicial'}
-          gateway={gateway}
-          loop={loop}
-          onApply={onApply}
-          values={new Map(data.values.map((item) => [item.tag, item.value]))}
-        />
-      )}
-    </ResourceState>
-  );
-}
-
-/** A proposta de abertura: a malha pedida, ou o atalho da velocidade. */
-function aberturaDe(loop: string | null, values: ReadonlyMap<string, number>): WhatIfChange[] {
-  const pedida = loop === null ? null : processVariable(loop);
-  const base = loop === null ? undefined : values.get(loop);
-  if (pedida && base !== undefined && changeableTags('auto').includes(loop ?? '')) {
-    return [{ tag: pedida.tag, value: degrauDe(pedida, base) }];
-  }
-
-  const inicial = processVariable(PRESET_INICIAL.tag);
-  const atual = values.get(PRESET_INICIAL.tag);
-  if (inicial && atual !== undefined) {
-    return [{ tag: PRESET_INICIAL.tag, value: arredonda(atual + PRESET_INICIAL.delta, inicial) }];
-  }
-
-  // sem a velocidade na resposta, a primeira malha que a fonte souber
-  const primeira = changeableTags('auto').find((tag) => values.has(tag));
-  const variable = primeira === undefined ? null : processVariable(primeira);
-  const valor = primeira === undefined ? undefined : values.get(primeira);
-  if (variable && valor !== undefined)
-    return [{ tag: variable.tag, value: degrauDe(variable, valor) }];
-  return [];
-}
-
-function Simulador({
-  gateway,
-  loop,
-  values,
-  onApply,
-}: {
-  readonly gateway: DataGateway;
-  readonly loop: string | null;
-  readonly values: ReadonlyMap<string, number>;
-  readonly onApply: (change: WhatIfChange) => void;
-}) {
-  const [changes, setChanges] = useState<WhatIfChange[]>(() => aberturaDe(loop, values));
-  const [mode, setMode] = useState<LoopMode>(loop === null ? PRESET_INICIAL.mode : 'auto');
-  const [horizonS, setHorizonS] = useState(600);
-  const [comparar, setComparar] = useState(false);
+export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) {
+  const cenario = useCenario(loop);
+  const [secaoFiltrada, setSecaoFiltrada] = useState<SecaoId | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [previsao, setPrevisao] = useState<{
-    readonly principal: WhatIfResponse;
-    readonly comparado: WhatIfResponse | null;
-    readonly modo: LoopMode;
-  } | null>(null);
-  const [atualizando, setAtualizando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
 
-  /** Comparar só faz sentido onde a mudança existe nos dois modos. */
-  const podeComparar = useMemo(() => {
-    const auto = new Set(changeableTags('auto'));
-    const manual = new Set(changeableTags('manual'));
-    return changes.length > 0 && changes.every((c) => auto.has(c.tag) && manual.has(c.tag));
-  }, [changes]);
+  const { result, moves, mode, horizonS, cursorS } = cenario;
 
-  const comparando = comparar && podeComparar;
+  /*
+    As seções de baixo leem o mesmo resultado, traduzido.
 
-  /**
-   * A conta sai sozinha, um instante depois da última mexida.
-   *
-   * O estado só muda dentro do `setTimeout`, e não no corpo do efeito: arrastar
-   * o controle deslizante dispara este efeito a cada pixel, e marcar
-   * "recalculando" a cada um deles seria uma renderização por pixel para uma
-   * conta que nem começou.
-   */
-  useEffect(() => {
-    if (changes.length === 0) return;
-
-    const controller = new AbortController();
-
-    const timer = setTimeout(() => {
-      setAtualizando(true);
-      const pedido = { changes, horizonS, points: PONTOS };
-      const outro: LoopMode = mode === 'auto' ? 'manual' : 'auto';
-
-      Promise.all([
-        gateway.whatIf({ ...pedido, mode }, controller.signal),
-        comparando
-          ? gateway.whatIf({ ...pedido, mode: outro }, controller.signal)
-          : Promise.resolve(null),
-      ])
-        .then(([principal, comparado]) => {
-          if (controller.signal.aborted) return;
-          setPrevisao({ principal, comparado, modo: mode });
-          setErro(null);
-        })
-        .catch((problema: unknown) => {
-          if (controller.signal.aborted) return;
-          setErro(problema instanceof Error ? problema.message : 'A previsão falhou.');
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setAtualizando(false);
-        });
-    }, ESPERA_MS);
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [gateway, changes, mode, horizonS, comparando]);
-
-  const principal = previsao ? ordenar(previsao.principal.variables) : [];
+    Elas foram escritas na Fase 4 contra a forma que a API devolvia, e a Fase 7
+    vai refazê-las como `Lanes`. Até lá, traduzir é melhor que manter a chamada
+    da API viva ao lado do motor: duas fontes para a mesma previsão acabariam
+    discordando na tela, e a que está errada seria a que ninguém olha.
+  */
+  const variaveis = useMemo(
+    () => variaveisDoCenario(result, moves, mode, secaoFiltrada),
+    [result, moves, mode, secaoFiltrada],
+  );
 
   return (
     <>
       <PageHeader
-        title="Simulação"
+        title="Simulador de processo"
         context={
           <>
-            <b className="font-mono font-semibold text-fg">{changes.length}</b>{' '}
-            {changes.length === 1 ? 'mudança' : 'mudanças'} · horizonte de{' '}
-            <span className="font-mono">{Math.round(horizonS / 60)}</span> min · malhas em{' '}
-            {mode === 'auto' ? 'automático' : 'manual'}
+            Mude uma ou várias variáveis e veja o efeito andar pela máquina ·{' '}
+            <b className="font-mono font-semibold text-fg">{moves.length}</b>{' '}
+            {moves.length === 1 ? 'mudança' : 'mudanças'} · malhas em {mode}
           </>
         }
+        index={[
+          { id: 's-tempo', label: 'Resposta' },
+          { id: 's-efeitos', label: 'Efeitos' },
+        ]}
       />
-      <div className="grid min-h-[680px] grid-cols-[252px_minmax(0,1fr)_420px] gap-4">
-        <Entrada
-          changes={changes}
-          onChanges={(lista) => {
-            setChanges(lista);
-            setSelected(null);
-          }}
+
+      <Playback
+        cursorS={cursorS}
+        horizonS={horizonS}
+        playing={cenario.playing}
+        speed={cenario.speed}
+        mode={mode}
+        onCursor={cenario.setCursorS}
+        onToggle={cenario.toggle}
+        onSpeed={cenario.setSpeed}
+        onMode={cenario.setMode}
+        onHorizon={cenario.setHorizonS}
+      />
+
+      {/*
+        Três colunas no amplo, uma pilha no estreito.
+
+        A do meio leva `minmax(0,1fr)` porque é ela que tem de ceder: as laterais
+        têm largura própria — a esquerda cabe um cartão de mudança e a direita
+        cabe uma barra de especificação com os dois limites legíveis — e abaixo
+        de 1.280 px as três lado a lado espremeriam as barras a ponto de a régua
+        deixar de ser régua.
+      */}
+      <div className="grid min-h-[600px] grid-cols-1 items-start gap-3.5 xl:grid-cols-[340px_minmax(0,1fr)_380px]">
+        <Mudancas
+          moves={moves}
           mode={mode}
-          onMode={(novo) => {
-            setMode(novo);
-            // a malha pode não existir no outro modo: a cascata separa os papéis
-            const aceitas = new Set(changeableTags(novo));
-            setChanges((lista) => {
-              const sobrou = lista.filter((item) => aceitas.has(item.tag));
-              return sobrou.length > 0 ? sobrou : aberturaDe(null, values);
-            });
-          }}
-          horizonS={horizonS}
-          onHorizon={setHorizonS}
-          values={values}
-          onPreset={(preset: Preset) => {
-            const base = values.get(preset.tag);
-            const variable = processVariable(preset.tag);
-            if (base === undefined || !variable) return;
-            setMode(preset.mode);
-            setChanges([{ tag: preset.tag, value: arredonda(base + preset.delta, variable) }]);
-            setSelected(null);
-          }}
-          onApply={onApply}
+          result={result}
+          cursorS={cursorS}
+          onMoves={cenario.setMoves}
         />
 
+        <Propagacao
+          result={result}
+          moves={moves}
+          cursorS={cursorS}
+          horizonS={horizonS}
+          secaoFiltrada={secaoFiltrada}
+          onFiltrar={setSecaoFiltrada}
+        />
+
+        <Enroladeira result={result} cursorS={cursorS} />
+      </div>
+
+      <PageSection id="s-tempo">
         <Curvas
-          principal={principal}
-          comparado={previsao?.comparado?.variables ?? null}
-          modo={previsao?.modo ?? mode}
-          stepS={previsao?.principal.stepS ?? 1}
-          horizonS={previsao?.principal.horizonS ?? horizonS}
-          frase={previsao ? frase(previsao.principal) : 'Calculando a primeira previsão…'}
-          comparar={comparar}
-          onComparar={setComparar}
-          podeComparar={podeComparar}
+          principal={variaveis}
+          comparado={null}
+          modo={mode === 'automático' ? 'auto' : 'manual'}
+          stepS={5}
+          horizonS={horizonS}
+          /*
+            A frase do mapa não se repete aqui.
+
+            Ela é longa e já está no alto da tela; repeti-la seria pedir que
+            alguém a lesse duas vezes para descobrir que é a mesma. O que esta
+            seção precisa dizer é outra coisa: quantas curvas ela está
+            mostrando e de que recorte, que é o que muda quando se clica numa
+            seção do mapa.
+          */
+          frase={
+            secaoFiltrada === null
+              ? `${String(variaveis.length)} ${variaveis.length === 1 ? 'variável alcançada' : 'variáveis alcançadas'} no horizonte de ${String(Math.round(horizonS / 60))} min · clique numa seção do mapa para filtrar.`
+              : `${String(variaveis.length)} ${variaveis.length === 1 ? 'variável' : 'variáveis'} em ${secaoFiltrada} · clique na seção de novo para ver todas.`
+          }
+          comparar={false}
+          onComparar={() => {
+            // a comparação de modos volta na Fase 7, junto com o "Fixar como B"
+          }}
+          podeComparar={false}
           selected={selected}
           onSelect={setSelected}
-          atualizando={atualizando}
-          erro={erro}
+          atualizando={false}
+          erro={null}
         />
+      </PageSection>
 
-        <Efeitos variables={principal} selected={selected} onSelect={setSelected} />
-      </div>
+      <PageSection id="s-efeitos">
+        <Efeitos variables={variaveis} selected={selected} onSelect={setSelected} />
+      </PageSection>
+
+      {/*
+        "Levar ao Processo" continua sendo a única saída para a máquina.
+
+        Ela não escreve: leva a proposta para o painel de setpoint, onde o
+        motivo é obrigatório e a escrita entra no registro auditado. A primeira
+        mudança do cenário é a que vai, porque é a que a frase do mapa conta.
+      */}
+      {moves.length > 0 ? (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              const primeira = moves[0];
+              if (primeira) onApply({ tag: primeira.tag, value: primeira.to });
+            }}
+            className="rounded-md border border-action px-3 py-1.5 text-sm text-action hover:bg-action/10"
+          >
+            Levar ao Processo
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

@@ -21,18 +21,23 @@ Para cada fase, na ordem (3 → 4 → 5 → 6 → 7 → 8):
 ## Commits — das Fases 4 a 8
 
 Combinado com o Felipe em 02/12/2026, por cima do "não commite" que valia até a
-Fase 3. Quem commita as Fases 4 a 8 é a sessão; fora deste modo contínuo, quem
-commita continua sendo ele.
+Fase 3, e **atualizado por ele em 04/12/2026** (o formato da mensagem; ele
+reescreveu as mensagens das Fases 4 e 5 e deu push). Quem commita as Fases 4 a 8
+é a sessão; fora deste modo contínuo, quem commita continua sendo ele.
 
-- **Commite cada fase só depois da verificação verde**, em até 5 commits.
+- **Commite cada fase só depois da verificação verde**, em **até 5 commits**,
+  cada um com um pedaço coerente do trabalho.
 - **O autor é o Felipe.** Rode `git config user.name` e `git config user.email`
   antes do primeiro commit; se não forem dele
   (`Felipe Santos <fs304570@gmail.com>`), pare.
-- **Nenhuma menção ao Claude na mensagem**: sem `Co-Authored-By`, sem "Generated
-  with Claude Code", sem link de sessão. Mensagem curta, em português, **sem
-  acento**, no formato `fase N: o que mudou`. Confira o que ficou com
-  `git log -1 --format='%an <%ae>%n%B'`.
-- **`git add` só pelo caminho**, nunca `-A` nem `.`.
+- **Mensagem curta, em português, descrevendo o que mudou, SEM o prefixo
+  `fase N:` e sem tipo/escopo.** Exemplos dele: "telas 7 e 8, Notas e Maquina,
+  no layout novo", "motor de cenarios do simulador", "registro de alteracoes".
+- **Nenhuma menção ao Claude**: sem `Co-Authored-By`, sem "Generated with Claude
+  Code", sem link de sessão. Confira com
+  `git log -1 --format='%an <%ae>%n%B'` **depois de cada commit**.
+- **`git add` só pelo caminho**, nunca `-A` nem `.` (há arquivos soltos na
+  pasta, como `Claude outputs/`).
 - **Nunca `push`, nunca reescrever commit anterior, nunca `reset --hard`.**
 - Outra sessão pode estar na mesma pasta: confira `git status` e `git log` logo
   depois de commitar, e não reescreva o que a outra sessão deixou.

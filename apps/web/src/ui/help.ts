@@ -96,11 +96,27 @@ export const HELP = {
 
   // Simulação
 
-  'simulacao.entrada': {
-    shows: 'A proposta: até quatro malhas, o valor novo de cada uma, o modo e o horizonte.',
-    read: '"Agora" é onde a máquina está; o controle deslizante vai de ponta a ponta da faixa da válvula. A lista de malhas muda com o modo, porque em cascata o setpoint é do mestre e a válvula é da escrava.',
+  // `simulacao.entrada` saiu na Fase 6, junto com o painel que ela explicava:
+  // a coluna da esquerda virou "Mudanças do cenário", com cartão por mudança.
+  'simulacao.mudancas': {
+    shows:
+      'Um cartão por mudança do cenário: a TAG, o tipo, o valor novo e o instante em que ela entra.',
+    read: 'A cor é o tipo: violeta é setpoint (ordem ao controle), azul é atuador (a mão na válvula) e âmbar é perturbação (ninguém controla). O cartão tracejado não é escolha sua: é a malha corrigindo.',
     click:
-      'Qualquer mudança recalcula sozinha. "Aplicar no processo" não escreve: leva a proposta para o painel de setpoint, em Processo.',
+      '"+ Adicionar" abre a busca. Em automático, a saída de uma malha aparece desabilitada com o motivo — quem escreve nela é o controle; para mexer nela, passe as malhas para manual. Nada aqui é escrito na máquina.',
+  },
+  'simulacao.propagacao': {
+    shows:
+      'Por onde o efeito anda na máquina: uma caixa por seção, o tempo que ele leva para chegar em cada uma e o que mudou lá no instante do cursor.',
+    read: 'Borda azul é onde você mexeu, branca é onde o efeito chegou e vermelha é onde algo está fora da especificação no instante do cursor. O tempo no canto da caixa é quando o efeito chega ali, e sai dos atrasos das relações; os Δ são do cursor.',
+    click:
+      'Clicar numa seção filtra as curvas da seção de baixo. Arrastar a barra de reprodução move o cursor, e todos os números da tela andam junto.',
+  },
+  'simulacao.enroladeira': {
+    shows:
+      'O que sai da máquina no cenário: produção, minutos fora de especificação, tempo até estabilizar e as propriedades finais do papel.',
+    read: 'Cada propriedade mostra a faixa de especificação, o valor base, onde ela está no instante do cursor e o Δ. A linha fica vermelha quando o valor sai da faixa — é o papel que seria refugo.',
+    click: 'Os números acompanham o cursor da barra de reprodução.',
   },
   'simulacao.curvas': {
     shows:

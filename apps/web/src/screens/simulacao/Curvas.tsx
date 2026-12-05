@@ -256,14 +256,24 @@ function Faixa({
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`grid w-full grid-cols-[112px_minmax(0,1fr)] items-center gap-x-3 border-b border-line py-1.5 text-left transition-opacity ${
+      /*
+        A coluna do rótulo cresceu, e o nome deixou de ser cortado.
+
+        Eram 112 px com `truncate`, e "Gramatura · scanner final" precisa de
+        143: a faixa dizia "Gramatura · scan…". Nome cortado é o ponto 2 da
+        revisão da Fase 3, e um `title` no elemento não resolve — ele só
+        aparece para quem passa o mouse e sabe que há algo escondido.
+
+        São 150 px, e o que não couber quebra em duas linhas com as palavras
+        inteiras. O gráfico perde 38 px de largura e não sente: ele ocupa o
+        resto da linha, que aqui passa de 600 px.
+      */
+      className={`grid w-full grid-cols-[150px_minmax(0,1fr)] items-center gap-x-3 border-b border-line py-1.5 text-left transition-opacity ${
         dim ? 'opacity-40' : ''
       } ${selected ? 'bg-hover' : 'hover:bg-hover/60'}`}
     >
       <div className="min-w-0">
-        <div className="truncate text-[12px] text-fg" title={item.name}>
-          {item.name}
-        </div>
+        <div className="text-[12px] leading-tight text-fg">{item.name}</div>
         <div className="font-mono text-[10px] text-fg-3">
           {item.tag}
           {item.manipulated ? ' · mexida' : ''}

@@ -372,14 +372,15 @@ function Screen(props: ScreenProps) {
           onOpenSimulacao={props.openSimulador}
         />
       );
+    /*
+      Sem `gateway`: o simulador roda no navegador desde a Fase 6.
+
+      O motor de cenários é uma função pura em `@mp1/shared`, então esta é a
+      única tela do aplicativo que não depende de fonte de dados nenhuma — ela
+      funciona igual com API, com instantâneo e sem nada.
+    */
     case 'simulacao':
-      return (
-        <SimulacaoScreen
-          gateway={props.gateway}
-          loop={props.simLoop}
-          onApply={props.openSetpoint}
-        />
-      );
+      return <SimulacaoScreen loop={props.simLoop} onApply={props.openSetpoint} />;
     case 'quebra':
       return (
         <QuebraScreen

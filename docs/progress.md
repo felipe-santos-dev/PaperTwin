@@ -5352,3 +5352,30 @@ colunas vazias saem do desenho); `τ` e `origem` encostadas na tabela de
 relações; o motivo da melhor opção do modo objetivo pintado da mesma cor âmbar
 das contraindicações; e o resumo das mudanças separando o nome do cartão de
 cenário do próprio subtítulo.
+
+## Fechamento do ciclo — Fase 8
+
+Medições, capturas finais e o material do README. Nenhuma tela mudou.
+
+Os números, medidos nesta máquina em build de produção: o pacote `index.js`
+passou de 399 kB (fim da Fase 6) para 412 kB, e as quatro seções novas da
+Fase 7 são esses 13 kB; a primeira tela leva 197 ms com API e 427 ms sem ela
+(o instantâneo é um JSON por recurso, então são mais pedidos — todos estáticos);
+a simulação de 60 min leva 3,19 ms de mediana contra um orçamento de 30 ms; e
+o controle deslizante reage em 9,4 ms, com a tela inteira redesenhada, dentro
+de um quadro de 60 Hz.
+
+As capturas ganharam o Simulador em três instantes do cenário 2 — 00:00, 01:40
+e 07:00 —, que é a frase que a tela conta: o degrau entrando, a gramatura em
+72,22 g/m² abaixo do limite com o QCS vermelho, e a malha tendo devolvido tudo
+ao setpoint. São 24 PNG em `docs/capturas/`.
+
+Na primeira tentativa elas saíam cortadas no meio de um painel: clicar no
+cartão do cenário exige rolar até o fim da página, e `window.scrollTo(0)` não
+volta nada, porque quem rola é o elemento `.page` — a regra do layout novo é
+"só a página rola", e a página é aquele elemento, não a janela.
+
+`docs/notas-para-readme.md` ganhou a seção 17, com o que mudou para quem usa, a
+contabilidade das relações (23 no recorte, 22 com fonte na pesquisa B e uma
+estimada, nomeada: `AIC-901 → AIC-903`, K 0,35, θ 25 s, τ 30 s) e um checklist
+de sete pontos para o Pages.

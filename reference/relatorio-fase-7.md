@@ -218,6 +218,11 @@ unidade), o bloco da Simulação em `screens.test.tsx` e
 trocou de nome — nenhuma asserção dele ficou mais fraca: a contagem de curvas
 saía de um SVG por variável e agora sai do rótulo da pilha.
 
-**`HASH5` — registro de alteracoes**
+**`ed17262` — registro de alteracoes**
 
 Este relatório e a seção da Fase 7 em `docs/progress.md`.
+
+A linha acima é a única coisa da Fase 7 que não está num commit da Fase 7: ela
+é o hash do próprio commit que a conteria, e escrevê-la pede um sexto commit
+numa fase que já tem os cinco que a regra permite. Ela vai junto do "registro de
+alteracoes" da Fase 8. A Fase 6 não teve esse problema porque fechou em quatro.

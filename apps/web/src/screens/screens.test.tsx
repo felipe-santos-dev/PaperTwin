@@ -84,7 +84,6 @@ function gatewayOf(over: Partial<DataGateway> = {}): DataGateway {
     asset: nunca,
     vibration: nunca,
     processValues: vazio({ ts: '2026-06-15T17:00:00Z', count: 0, values: [] }),
-    whatIf: nunca,
     tag: nunca,
     tagTrend: nunca,
     steamGroups: vazio({ ts: '2026-06-15T17:00:00Z', groups: [] }),
@@ -1332,8 +1331,17 @@ describe('Simulação', () => {
     fireEvent.change(cursor, { target: { value: '600' } });
 
     expect(within(barra).getByText('10:00')).toBeInTheDocument();
-    // e a leitura no cursor entra na frase do mapa
-    expect(screen.getByText(/no cursor/)).toBeInTheDocument();
+
+    /*
+      E o mapa lê o mesmo relógio.
+
+      A frase de resultado não serve mais para cobrar isto: a leitura no
+      cursor saiu dela no acabamento, porque repetia em texto o que a barra da
+      enroladeira já mostra em posição. Quem continua dizendo o instante é a
+      linha que explica as caixas, e é nela que a ligação se vê.
+    */
+    const mapa = screen.getByRole('region', { name: 'Mapa de propagação' });
+    expect(within(mapa).getByText('10:00')).toBeInTheDocument();
   });
 
   /**

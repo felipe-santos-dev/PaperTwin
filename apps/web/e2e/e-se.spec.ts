@@ -102,18 +102,43 @@ test('a mesma previsão sai com a API no ar e sem ela', async ({ page }) => {
   expect(await quantasFaixas(page), 'a pilha tem as mesmas variáveis').toBe(curvasSemApi);
 });
 
-test('o pedaço do worker não entra no carregamento inicial', async ({ page }) => {
-  const scripts: string[] = [];
+/**
+ * O caminho pela rede não existe mais, e este teste é o que impede a volta.
+ *
+ * Até o acabamento depois da Fase 8 a asserção era mais fraca: ela cobrava que
+ * o pedaço do Web Worker não entrasse no **carregamento inicial**. Com
+ * `api/whatif.ts`, `api/whatif-worker.ts`, `gateway.whatIf` e `fetchWhatIf`
+ * apagados, essa asserção passaria sozinha — um teste que não pode mais
+ * falhar não guarda nada.
+ *
+ * O que ela cobra agora é o contrato inteiro, e durante o uso do Simulador e
+ * não só na abertura: nenhum script com "whatif" no nome, e nenhum pedido a
+ * `/process/what-if`. A previsão é síncrona, dentro do render; se um dia
+ * alguém reintroduzir a ida à rede, é aqui que isso aparece.
+ */
+test('o Simulador não baixa worker nem chama a rota da previsão', async ({ page }) => {
+  const pedidos: string[] = [];
   page.on('request', (request) => {
-    if (request.resourceType() === 'script') scripts.push(request.url());
+    pedidos.push(request.url());
   });
 
-  await page.goto('/#turno');
+  await page.goto('/#simulacao');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
 
+  // exercita o cenário: carregar um pronto é o que mais recalcula de uma vez
+  await page
+    .getByRole('button', { name: /Subir a velocidade/ })
+    .first()
+    .click();
+  await expect(frase(page)).toBeVisible();
+
   expect(
-    scripts.filter((url) => /whatif-worker/.test(url)),
-    'o motor não é baixado no carregamento inicial',
+    pedidos.filter((url) => /whatif/i.test(url)),
+    'nenhum pedaço do caminho antigo é baixado',
+  ).toEqual([]);
+  expect(
+    pedidos.filter((url) => url.includes('/process/what-if')),
+    'a rota da previsão não é chamada',
   ).toEqual([]);
 });
 
@@ -159,8 +184,17 @@ test('"Simular esta malha" leva a malha, e "Levar ao Processo" traz o valor', as
   await expect(mudancas.getByText(malha, { exact: true })).toBeVisible({ timeout: 60_000 });
   // a frase tem um final só: o PCC move o cinzas, então ela diz "sobe" ou "cai"
   await expect(frase(page)).toBeVisible({ timeout: 60_000 });
-  // e ela fala da malha que veio de Processo, não de outra
-  await expect(mapa(page).getByText(/Dosagem de PCC/)).toBeVisible();
+  /*
+    E ela fala da malha que veio de Processo, não de outra.
+
+    A asserção mudou de alvo no acabamento depois da Fase 8: as caixas do mapa
+    passaram a mostrar só TAG e Δ, porque são nove numa fila só e o nome por
+    extenso não cabe em ~55 px. O nome continua dito, na frase do cenário logo
+    acima — em minúscula, que é como ele entra no meio de uma oração —, e a
+    TAG continua na caixa da seção dela.
+  */
+  await expect(frase(page)).toContainText(/dosagem de PCC/i);
+  await expect(mapa(page).getByText(malha, { exact: true })).toBeVisible();
 
   const controle = mudancas.getByRole('slider').first();
   const proposto = await controle.inputValue();

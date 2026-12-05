@@ -4,6 +4,7 @@ import {
   type ScenarioResult,
 } from '@mp1/shared/simulation/scenario';
 
+import { signedNum } from '../../ui/format';
 import { Panel } from '../../ui/Panel';
 import {
   estadoDasSecoes,
@@ -34,6 +35,20 @@ import { fraseDoCenario } from './frase-cenario';
  * uma seção pode ser as três ao mesmo tempo. Quando isso acontece a borda mostra
  * a mais grave, na ordem da legenda, e não uma mistura: uma borda de cor média
  * não seria lida como nada.
+ *
+ * ## Uma fila só, apoiada na linha do papel
+ *
+ * As nove seções ficam lado a lado, da esquerda para a direita, na ordem em
+ * que a folha as atravessa, e a linha do papel passa por baixo delas com um
+ * marcador sob cada uma. A grade de duas ou três colunas que esteve aqui
+ * antes lia-se como uma tabela de seções, e uma tabela não tem sentido de
+ * folha: na segunda linha da grade, "Pré-secagem" aparecia à esquerda de
+ * "Speed Sizer", que é o contrário do que a máquina faz.
+ *
+ * As caixas são estreitas porque são nove, e o que elas mostram foi cortado
+ * até caber: TAG e Δ, um sobre o outro. O nome por extenso e a unidade estão
+ * na pilha de curvas logo abaixo e na barra da enroladeira ao lado; aqui o que
+ * importa é **onde** e **quanto**, e a TAG basta para os dois.
  *
  * ## O tempo de chegada é tempo morto de verdade
  *
@@ -80,20 +95,17 @@ export function Propagacao({
       help="simulacao.propagacao"
       aside={<Legenda />}
       /*
-        `@container` aqui, senão a consulta das caixas não vale nada.
+        A fila reparte a largura do painel, não a da janela.
 
-        As caixas pedem três colunas a partir de 620 px, e a régua tem de ser
-        o **painel**, não a janela: este painel tem ~460 px a 1.280 e ~1.050 a
-        1.920, e a janela não diz isso. Sem o `@container` no corpo, o
-        `@min-[620px]` não tem contra o que medir e some sem erro — a 1.920 as
-        caixas ficavam em duas colunas com meia tela sobrando. É a mesma lição
-        da falha nº 1 da Fase 4, pelo outro lado: lá a régua errada apertava,
-        aqui ela desperdiça.
+        Nove caixas de `flex-1 basis-0` fazem isso sozinhas, sem consulta de
+        mídia nenhuma — foi o que tirou daqui o `@container` que a grade de
+        colunas precisava. A conta que sobrou é a da frente de propagação, e
+        ela é em `calc()` sobre a largura do pai, que é a mesma régua.
       */
-      bodyClassName="@container flex min-h-0 flex-col gap-3"
+      bodyClassName="flex min-h-0 flex-col gap-3"
     >
       <p className="border-l-2 border-action pl-2.5 text-sm leading-snug">
-        {fraseDoCenario(result, moves, cursorS)}
+        {fraseDoCenario(result, moves)}
       </p>
 
       <Acionamentos result={result} moves={moves} cursorS={cursorS} />
@@ -114,21 +126,31 @@ export function Propagacao({
         <b className="font-mono font-normal text-fg-2">{relogio(cursorS)}</b>.
       </p>
 
-      <ul className="grid grid-cols-2 gap-2 @min-[620px]:grid-cols-3">
-        {secoes.map((secao) => (
-          <Caixa
-            key={secao.id}
-            secao={secao}
-            cursorS={cursorS}
-            filtrada={secaoFiltrada === secao.id}
-            onClick={() => {
-              onFiltrar(secaoFiltrada === secao.id ? null : secao.id);
-            }}
-          />
-        ))}
-      </ul>
+      {/*
+        A fila e a linha do papel são uma peça só, e por isso dividem o `div`.
 
-      <LinhaDoPapel secoes={secoes} frente={frente} />
+        Separá-las por um `gap` do painel poria ar entre a caixa e o marcador
+        que lhe pertence, e o marcador deixaria de parecer o pé da caixa para
+        parecer um ponto solto numa régua abaixo dela.
+      */}
+      <div>
+        <ul className={`flex items-stretch ${GAP}`}>
+          {secoes.map((secao) => (
+            <Caixa
+              key={secao.id}
+              secao={secao}
+              cursorS={cursorS}
+              filtrada={secaoFiltrada === secao.id}
+              onClick={() => {
+                onFiltrar(secaoFiltrada === secao.id ? null : secao.id);
+              }}
+            />
+          ))}
+        </ul>
+
+        <LinhaDoPapel secoes={secoes} frente={frente} />
+      </div>
+
       <Chegadas secoes={secoes} cursorS={cursorS} horizonS={horizonS} />
 
       <SemMedidor />
@@ -190,15 +212,35 @@ function Acionamentos({
         <small className="ml-1 text-[10px] text-fg-3">{velocidade.unit}</small>
       </span>
       {Math.abs(delta) < 10 ** -velocidade.decimals / 2 ? null : (
-        <span className="font-mono text-action">
-          {delta > 0 ? '+' : ''}
-          {delta.toFixed(velocidade.decimals)}
-        </span>
+        <span className="font-mono text-action">{signedNum(delta, velocidade.decimals)}</span>
       )}
     </div>
   );
 }
 
+/**
+ * O vão entre as caixas da fila, em classe e em pixel.
+ *
+ * Os dois precisam concordar: a linha do papel calcula o centro de cada caixa
+ * em `calc()` para pôr a frente de propagação exatamente debaixo dela, e essa
+ * conta precisa do vão em pixel. Declarado nos dois lugares, um dia um muda e
+ * o outro não, e a frente para meia caixa antes do marcador — um erro que
+ * ninguém vê num teste e todo mundo vê na tela.
+ */
+const GAP_PX = 6;
+const GAP = 'gap-1.5';
+
+/** Quantas seções a fila tem, que é o que divide a largura. */
+const N = SECOES_DO_MAPA.length;
+
+/**
+ * Uma seção da fila: nome, hora de chegada e os Δ das variáveis dela.
+ *
+ * `flex-1 basis-0` em vez de `w-[11%]`: as nove repartem a largura em partes
+ * iguais seja qual for ela, e `min-w-0` é o que deixa o texto truncar em vez
+ * de esticar a caixa e quebrar a fila. Sem ele, uma TAG longa empurra as
+ * vizinhas e a fila deixa de ser nove colunas iguais.
+ */
 function Caixa({
   secao,
   cursorS,
@@ -219,27 +261,28 @@ function Caixa({
         ? 'border-fg'
         : 'border-line';
 
+  // apagada até o efeito chegar: `secao.chegou` é o horizonte, e aqui vale o cursor
   const chegou = secao.chegadaS !== null && cursorS >= secao.chegadaS;
 
   return (
-    <li>
+    <li className="flex min-w-0 flex-1 basis-0">
       <button
         type="button"
         onClick={onClick}
         aria-pressed={filtrada}
-        className={`flex h-full w-full flex-col items-stretch rounded-md border bg-panel2/40 p-2 text-left ${borda} ${
+        title={secao.label}
+        className={`flex min-h-[132px] w-full flex-col items-stretch rounded-md border bg-panel2/40 p-1.5 text-left ${borda} ${
           filtrada ? 'ring-1 ring-action' : ''
         } ${chegou || secao.mexeu ? '' : 'opacity-55'}`}
       >
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-xs font-medium">{secao.label}</span>
-          {secao.chegadaS === null ? null : (
-            <span className="ml-auto font-mono text-[10px] whitespace-nowrap text-fg-3">
-              <span className="font-sans">chega </span>
-              {relogio(secao.chegadaS)}
-            </span>
-          )}
-        </div>
+        <span className="text-[11px] leading-tight font-medium break-words hyphens-auto">
+          {secao.label}
+        </span>
+
+        {/* sem hora não há linha: dois travessões empilhados leem-se como um erro */}
+        {secao.chegadaS === null ? null : (
+          <span className="mt-0.5 font-mono text-[9px] text-fg-3">{relogio(secao.chegadaS)}</span>
+        )}
 
         {secao.linhas.length === 0 ? (
           /*
@@ -247,16 +290,18 @@ function Caixa({
 
             O recorte do cenário tem variável em todas as nove seções, então
             uma caixa vazia quer dizer que o modelo olhou e nada mudou — e é
-            isso que a frase diz. "Sem efeito" sozinho seria ambíguo com o
-            caso em que não há o que olhar.
+            isso que a frase diz. Numa caixa de ~60 px ela não cabe escrita;
+            cabe no `title` do botão e na nota do rodapé, e o que fica na
+            caixa é o travessão, que é como a tela escreve "nada" em todo
+            lugar.
           */
-          <p className="mt-1 text-[10px] text-fg-3">nada se mexeu aqui</p>
+          <p className="mt-2 text-[10px] text-fg-3">—</p>
         ) : (
-          <dl className="mt-1 flex flex-col gap-px">
+          <dl className="mt-2 flex flex-col gap-1.5">
             {secao.linhas.map((linha) => (
-              <div key={linha.tag} className="flex items-baseline gap-1.5">
+              <div key={linha.tag}>
                 <dt
-                  className={`truncate text-[10px] ${
+                  className={`truncate font-mono text-[9px] ${
                     linha.papel === 'entrada'
                       ? 'text-action'
                       : linha.papel === 'malha'
@@ -267,9 +312,8 @@ function Caixa({
                 >
                   {linha.tag}
                 </dt>
-                <dd className="ml-auto font-mono text-[10px]">
-                  {linha.delta > 0 ? '+' : ''}
-                  {linha.delta.toFixed(linha.decimals)}
+                <dd className="truncate font-mono text-[11px] font-semibold">
+                  {signedNum(linha.delta, linha.decimals)}
                 </dd>
               </div>
             ))}
@@ -281,11 +325,20 @@ function Caixa({
 }
 
 /**
- * A linha do papel, com a frente de propagação.
+ * A linha do papel, com um marcador por seção e a frente de propagação.
  *
  * O papel anda da esquerda para a direita e o efeito anda com ele. Durante a
  * reprodução esta linha é o que faz o tempo morto virar uma coisa que se vê em
- * vez de um número numa tabela.
+ * vez de um número numa tabela — e ela só diz isso porque passa **debaixo da
+ * fila**, com cada marcador no pé da sua caixa.
+ *
+ * Os marcadores repetem a estrutura da fila (`flex-1 basis-0`, mesmo vão) em
+ * vez de serem posicionados por porcentagem: assim eles ficam alinhados com as
+ * caixas por construção, e não por uma conta que erra quando a largura muda.
+ *
+ * A frente, essa sim, é uma barra com largura calculada, porque precisa parar
+ * no meio de um marcador e não no fim de uma coluna. A conta é o centro da
+ * última seção alcançada: `b·(i + ½) + vão·i`, com `b = (100% − 8·vão)/9`.
  */
 function LinhaDoPapel({
   secoes,
@@ -294,23 +347,53 @@ function LinhaDoPapel({
   readonly secoes: readonly EstadoDaSecao[];
   readonly frente: number;
 }) {
-  const total = secoes.length;
-  const avanço = frente < 0 ? 0 : ((frente + 1) / total) * 100;
+  const caixa = `((100% - ${String(GAP_PX * (N - 1))}px) / ${String(N)})`;
+  const ate =
+    frente < 0 ? '0px' : `calc(${caixa} * ${String(frente + 0.5)} + ${String(GAP_PX * frente)}px)`;
 
   return (
-    <div
-      role="img"
-      aria-label={
-        frente < 0
-          ? 'O efeito ainda não chegou a nenhuma seção'
-          : `O efeito chegou até ${secoes[frente]?.label ?? ''}`
-      }
-      className="relative h-1.5 overflow-hidden rounded-full bg-band"
-    >
-      <div
-        className="absolute inset-y-0 left-0 bg-action/60"
-        style={{ width: `${avanço.toFixed(1)}%` }}
-      />
+    <div className="mt-1.5">
+      <div className="relative">
+        <div className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded-full bg-line2" />
+        <div
+          className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 rounded-full bg-action/70"
+          style={{ width: ate }}
+        />
+
+        <ul
+          role="img"
+          aria-label={
+            frente < 0
+              ? 'O efeito ainda não chegou a nenhuma seção'
+              : `O efeito chegou até ${secoes[frente]?.label ?? ''}`
+          }
+          className={`relative flex ${GAP}`}
+        >
+          {secoes.map((secao, index) => (
+            <li key={secao.id} className="flex flex-1 basis-0 justify-center">
+              <i
+                aria-hidden="true"
+                className={`size-2.5 rounded-full ${
+                  index <= frente
+                    ? secao.foraDeEspec
+                      ? 'bg-spec-out'
+                      : 'bg-fg'
+                    : secao.mexeu
+                      ? 'bg-action'
+                      : 'bg-line2'
+                }`}
+              />
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* as pontas da máquina, para a linha ser a folha e não uma barra de progresso */}
+      <div className="mt-0.5 flex items-baseline justify-between text-[9px] text-fg-3">
+        <span>celulose</span>
+        <span>sentido da folha →</span>
+        <span>bobina</span>
+      </div>
     </div>
   );
 }

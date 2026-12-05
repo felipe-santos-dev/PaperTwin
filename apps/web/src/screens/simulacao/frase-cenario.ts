@@ -33,6 +33,23 @@ import { relogio } from './cenario';
  * sobre uma perturbação que jogou a umidade para fora da faixa por três
  * minutos — que é exatamente o papel que vira refugo. Então a frase conta o
  * pico, quando ele foi, e se a malha trouxe de volta.
+ *
+ * ## Uma saída detalhada, a outra em resumo
+ *
+ * A primeira versão contava as duas saídas com o mesmo nível de detalhe —
+ * pico, instante, malha, minutos fora e o valor no cursor entre parênteses —,
+ * e o resultado tinha setenta palavras e quatro números por saída. Ninguém lê
+ * uma frase assim; lê-se o primeiro terço e salta-se para a tabela.
+ *
+ * Agora a saída que mais se desviou leva a história inteira e a segunda vem
+ * como coda: nome, direção, tamanho e se voltou. Quem quiser o instante e os
+ * minutos fora da segunda tem o mapa ao lado e a pilha de curvas abaixo, que
+ * é onde esses números se comparam em vez de se enfileirarem.
+ *
+ * O valor no cursor saiu de vez. Ele repetia, em texto e entre parênteses, o
+ * número que a barra da enroladeira mostra em posição — e repetido assim, num
+ * parêntese dentro de uma oração, ele parecia um segundo desvio em vez do
+ * mesmo visto noutro instante.
  */
 
 /** O desvio de uma saída medido na faixa de especificação dela. */
@@ -58,11 +75,7 @@ export function maisAfetadas(result: ScenarioResult): readonly string[] {
 /** Quantas saídas a frase conta antes de mandar ler o resto no mapa. */
 const QUANTAS = 2;
 
-export function fraseDoCenario(
-  result: ScenarioResult,
-  moves: readonly ScenarioMove[],
-  cursorS: number,
-): string {
+export function fraseDoCenario(result: ScenarioResult, moves: readonly ScenarioMove[]): string {
   if (moves.length === 0) {
     return 'Sem mudanças no cenário: a máquina segue no ponto de operação.';
   }
@@ -74,11 +87,16 @@ export function fraseDoCenario(
     return `${inicio}, nenhuma propriedade do papel se mexe de forma mensurável neste horizonte.`;
   }
 
-  const partes = alcançadas.slice(0, QUANTAS).map((tag) => trecho(tag, result, cursorS));
+  const [primeira, segunda] = alcançadas;
+  const partes = [
+    primeira === undefined ? '' : trecho(primeira, result),
+    segunda === undefined ? '' : coda(segunda, result),
+  ].filter((parte) => parte !== '');
+
   const resto = alcançadas.length - QUANTAS;
   const fim = resto > 0 ? `; e mais ${String(resto)} no mapa.` : '.';
 
-  return `${inicio}, ${partes.join(', e ')}${fim}`;
+  return `${inicio}, ${partes.join('; ')}${fim}`;
 }
 
 /** "Com a velocidade da máquina em 1.300 m/min" — a causa, em palavras. */
@@ -87,7 +105,7 @@ function comeco(moves: readonly ScenarioMove[]): string {
     const entrada = scenarioInput(move.tag);
     if (!entrada) return move.tag;
     const quando = move.atS > 0 ? ` a partir de ${relogio(move.atS)}` : '';
-    return `${entrada.name} em ${num(move.to, entrada.decimals)} ${entrada.unit}${quando}`;
+    return `${comArtigo(entrada.name)} em ${num(move.to, entrada.decimals)} ${entrada.unit}${quando}`;
   });
 
   const sobra = moves.length - ditas.length;
@@ -95,8 +113,20 @@ function comeco(moves: readonly ScenarioMove[]): string {
   return `Com ${ditas.join(' e ')}${extra}`;
 }
 
-/** "a gramatura cai 2,78 g/m² no pico (em 01:40) e a malha traz de volta". */
-function trecho(tag: string, result: ScenarioResult, cursorS: number): string {
+/**
+ * "A malha traz de volta" é uma afirmação, e por isso tem um critério.
+ *
+ * Ela vale quando o desvio no fim do horizonte é pequeno perto do pico: o que
+ * sobrou é menos de um quinto do que chegou a ser. Sem um limiar, qualquer
+ * recuo de um por cento viraria "traz de volta", e a frase estaria dizendo que
+ * a malha resolveu o que ela mal começou a corrigir.
+ */
+function voltou(analise: OutputAnalysis): boolean {
+  return Math.abs(analise.finalDelta) < Math.abs(analise.peak) / 5;
+}
+
+/** "a gramatura cai 2,78 g/m² no pico (em 01:40) e a malha traz de volta, com 3 min fora de especificação". */
+function trecho(tag: string, result: ScenarioResult): string {
   const saida = scenarioOutput(tag);
   const analise = result.analysis[tag];
   if (!saida || !analise) return tag;
@@ -104,52 +134,86 @@ function trecho(tag: string, result: ScenarioResult, cursorS: number): string {
   const verbo = analise.peak < 0 ? 'cai' : 'sobe';
   const tamanho = `${num(Math.abs(analise.peak), saida.decimals)} ${saida.unit}`;
   const quando = `em ${relogio(analise.peakAtS)}`;
-
-  /*
-    "A malha traz de volta" é uma afirmação, e por isso tem um critério.
-
-    Ela vale quando o desvio no fim do horizonte é pequeno perto do pico: o que
-    sobrou é menos de um quinto do que chegou a ser. Sem um limiar, qualquer
-    recuo de um por cento viraria "traz de volta", e a frase estaria dizendo
-    que a malha resolveu o que ela mal começou a corrigir.
-  */
-  const voltou = Math.abs(analise.finalDelta) < Math.abs(analise.peak) / 5;
-  const malha = voltou ? ' e a malha traz de volta' : '';
+  const malha = voltou(analise) ? ' e a malha traz de volta' : '';
 
   const fora =
     analise.outOfSpecS > 0
-      ? `, e passa ${num(analise.outOfSpecS / 60, 0)} min fora de especificação`
+      ? `, com ${num(analise.outOfSpecS / 60, 0)} min fora de especificação`
       : '';
 
-  const agora =
-    cursorS > 0
-      ? ` (no cursor, ${num(leitura(result, tag, cursorS) - saida.base, saida.decimals)})`
-      : '';
-
-  return `${artigo(saida.name)} ${verbo} ${tamanho} no pico (${quando})${malha}${fora}${agora}`;
+  return `${comArtigo(curto(saida.name))} ${verbo} ${tamanho} no pico (${quando})${malha}${fora}`;
 }
 
-function leitura(result: ScenarioResult, tag: string, cursorS: number): number {
-  const serie = result.outputs[tag];
-  if (!serie || serie.length === 0) return 0;
-  const passo = 5;
-  const indice = Math.min(serie.length - 1, Math.max(0, Math.round(cursorS / passo)));
-  return serie[indice] ?? 0;
+/** "a umidade final sobe 0,73 % e volta" — a segunda saída, sem os detalhes da primeira. */
+function coda(tag: string, result: ScenarioResult): string {
+  const saida = scenarioOutput(tag);
+  const analise = result.analysis[tag];
+  if (!saida || !analise) return tag;
+
+  const verbo = analise.peak < 0 ? 'cai' : 'sobe';
+  const tamanho = `${num(Math.abs(analise.peak), saida.decimals)} ${saida.unit}`;
+  const desfecho = voltou(analise)
+    ? 'e volta'
+    : `e estabiliza em ${num(saida.base + analise.finalDelta, saida.decimals)} ${saida.unit}`;
+
+  return `${comArtigo(curto(saida.name))} ${verbo} ${tamanho} ${desfecho}`;
 }
 
 /**
- * O artigo certo, porque "a gramatura" e "o refugo" não se escrevem igual.
+ * O nome sem a qualificação depois do ponto médio.
  *
- * A lista é curta de propósito: ela cobre os nomes do catálogo do cenário, e o
- * que não estiver nela sai sem artigo em vez de sair errado. Uma regra
- * automática por terminação erraria em "a umidade" e "o índice", que é
- * justamente onde a frase seria lida.
+ * "Gramatura · scanner final" é o rótulo certo numa tabela, onde a coluna ao
+ * lado traz a TAG e o leitor compara linhas. No meio de uma frase ele vira
+ * tropeço: lê-se "a gramatura · scanner final cai", e o ponto médio não tem
+ * som. A qualificação não se perde — ela está na tabela, no mapa e na curva.
  */
-const FEMININOS = ['gramatura', 'umidade', 'cinza', 'alvura', 'opacidade', 'massa', 'fibra'];
+function curto(nome: string): string {
+  return (nome.split('·')[0] ?? nome).trim();
+}
 
-function artigo(nome: string): string {
-  const primeira = nome.toLocaleLowerCase('pt-BR').split(/[\s·]/)[0] ?? '';
-  return FEMININOS.includes(primeira)
-    ? `a ${nome.toLocaleLowerCase('pt-BR')}`
-    : `o ${nome.toLocaleLowerCase('pt-BR')}`;
+/**
+ * O artigo certo, porque "a gramatura", "o curl" e "os sólidos" não se
+ * escrevem igual.
+ *
+ * A lista é explícita de propósito: ela cobre as primeiras palavras dos nomes
+ * do catálogo do cenário, e o que não estiver nela sai **sem** artigo em vez
+ * de sair errado. Uma regra por terminação erraria logo no primeiro caso —
+ * "umidade" e "diferencial" terminam em consoante e letra tônica parecidas e
+ * têm géneros diferentes —, e um artigo errado numa frase em português chama
+ * mais atenção do que um artigo ausente.
+ */
+const ARTIGOS: Readonly<Record<string, string>> = {
+  alvura: 'a',
+  carga: 'a',
+  cinza: 'a',
+  cinzas: 'as',
+  consistência: 'a',
+  curl: 'o',
+  diferencial: 'o',
+  dosagem: 'a',
+  espessura: 'a',
+  fibra: 'a',
+  gramatura: 'a',
+  massa: 'a',
+  opacidade: 'a',
+  pickup: 'o',
+  potência: 'a',
+  pressão: 'a',
+  razão: 'a',
+  relação: 'a',
+  setpoint: 'o',
+  sólidos: 'os',
+  teor: 'o',
+  tração: 'a',
+  umidade: 'a',
+  vazão: 'a',
+  velocidade: 'a',
+};
+
+/** O nome em minúscula, com o artigo que ele pede, para o meio de uma frase. */
+export function comArtigo(nome: string): string {
+  const minusculo = nome.toLocaleLowerCase('pt-BR');
+  const primeira = minusculo.split(/[\s·]/)[0] ?? '';
+  const artigo = ARTIGOS[primeira];
+  return artigo === undefined ? minusculo : `${artigo} ${minusculo}`;
 }

@@ -364,14 +364,14 @@ describe('a frase', () => {
   it('diz que não há nada quando o cenário está vazio', () => {
     const result = runScenario({ moves: [], mode: 'automático', horizonS: 1800 });
 
-    expect(fraseDoCenario(result, [], 0)).toMatch(/Sem mudanças/);
+    expect(fraseDoCenario(result, [])).toMatch(/Sem mudanças/);
   });
 
   it('nomeia a mudança e conta o pico da saída mais afetada', () => {
     const { moves, result } = cenarioDaVelocidade();
-    const dita = fraseDoCenario(result, moves, 0);
+    const dita = fraseDoCenario(result, moves);
 
-    expect(dita).toContain('Velocidade da máquina');
+    expect(dita).toContain('Com a velocidade da máquina');
     expect(dita).toMatch(/no pico \(em \d\d:\d\d\)/);
     expect(dita).toMatch(/fora de especificação/);
   });
@@ -419,19 +419,53 @@ describe('a frase', () => {
    */
   it('só diz que a malha traz de volta quando o desvio final é pequeno', () => {
     const { moves, result } = cenarioDaVelocidade();
-    const autom = fraseDoCenario(result, moves, 0);
+    const autom = fraseDoCenario(result, moves);
 
     const manual = runScenario({ moves, mode: 'manual', horizonS: 1800 });
-    const semMalha = fraseDoCenario(manual, moves, 0);
+    const semMalha = fraseDoCenario(manual, moves);
 
     expect(autom).toContain('a malha traz de volta');
     expect(semMalha).not.toContain('a malha traz de volta');
   });
 
-  it('com o cursor andado, acrescenta a leitura do instante', () => {
+  /**
+   * A leitura no cursor saiu da frase, e a tela não perdeu o número.
+   *
+   * Ela repetia entre parênteses, em texto, o que a barra da enroladeira
+   * mostra em posição no mesmo instante. Duas vezes o mesmo número, uma delas
+   * dentro de uma oração, lê-se como dois desvios diferentes.
+   */
+  it('não repete a leitura do cursor entre parênteses', () => {
     const { moves, result } = cenarioDaVelocidade();
 
-    expect(fraseDoCenario(result, moves, 0)).not.toContain('no cursor');
-    expect(fraseDoCenario(result, moves, 600)).toContain('no cursor');
+    expect(fraseDoCenario(result, moves)).not.toContain('no cursor');
+  });
+
+  /**
+   * Duas saídas, e a segunda em resumo.
+   *
+   * Com as duas no mesmo detalhe a frase passava de setenta palavras, que é
+   * mais do que alguém lê antes de saltar para a tabela. A primeira leva o
+   * pico, o instante e os minutos fora; a segunda, só direção e tamanho.
+   */
+  it('detalha a primeira saída e resume a segunda', () => {
+    const { moves, result } = cenarioDaVelocidade();
+    const dita = fraseDoCenario(result, moves);
+
+    const [primeira, segunda] = dita.split(';');
+    expect(primeira).toMatch(/no pico \(em \d\d:\d\d\)/);
+    expect(segunda).toBeDefined();
+    expect(segunda).not.toMatch(/no pico/);
+    expect(segunda).not.toMatch(/fora de especificação/);
+  });
+
+  /** O nome entra em minúscula e sem a qualificação depois do ponto médio. */
+  it('escreve o nome da saída como se escreve no meio de uma frase', () => {
+    const { moves, result } = cenarioDaVelocidade();
+    const dita = fraseDoCenario(result, moves);
+
+    expect(dita).toContain('a gramatura ');
+    expect(dita).not.toContain('scanner final');
+    expect(dita).not.toContain('Gramatura');
   });
 });

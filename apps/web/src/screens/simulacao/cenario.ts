@@ -56,12 +56,23 @@ export interface Cenario {
   readonly cursorS: number;
   readonly playing: boolean;
   readonly speed: Speed;
+  /**
+   * O cenário fixado para comparar, ou `null`.
+   *
+   * É um resultado inteiro, congelado: a pessoa fixa o que está vendo, muda o
+   * cenário e compara as duas curvas na mesma faixa. Guardar as mudanças em vez
+   * do resultado obrigaria a rodar o motor duas vezes a cada quadro para
+   * mostrar a mesma coisa — e o resultado já está pronto na mão.
+   */
+  readonly b: ScenarioResult | null;
   readonly setMoves: (next: readonly ScenarioMove[]) => void;
   readonly setMode: (next: LoopsMode) => void;
   readonly setHorizonS: (next: number) => void;
   readonly setCursorS: (next: number) => void;
   readonly setSpeed: (next: Speed) => void;
   readonly toggle: () => void;
+  /** Fixa o resultado de agora como B, ou o apaga quando já há um. */
+  readonly alternarB: () => void;
 }
 
 /** O horizonte com que a tela abre: 30 min, o do meio. */
@@ -140,6 +151,7 @@ export function useCenario(loop: string | null = null): Cenario {
   const [cursorS, setCursorState] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(30);
+  const [b, setB] = useState<ScenarioResult | null>(null);
 
   /*
     A conta inteira, sem rede e sem espera.
@@ -151,6 +163,25 @@ export function useCenario(loop: string | null = null): Cenario {
     soltou o controle.
   */
   const result = useMemo(() => runScenario({ moves, mode, horizonS }), [moves, mode, horizonS]);
+
+  /*
+    O resultado de agora, para o "Fixar como B" não depender da ordem do React.
+
+    Se `alternarB` lesse `result` direto, ele teria `result` na lista de
+    dependências e seria recriado a cada recálculo — e o botão, que é um
+    comando e não um dado, mudaria de identidade a cada pixel de arrasto do
+    controle. A referência guarda o último resultado sem entrar nessa conta.
+
+    A escrita é num efeito, e não no corpo da função: escrever numa referência
+    durante a renderização é o que o React proíbe (e o lint cobra), porque numa
+    renderização descartada a referência ficaria apontando para um resultado que
+    a tela nunca mostrou. O efeito roda depois de a tela existir, e isso é cedo
+    o bastante — o clique no botão é um evento, e eventos vêm depois dos efeitos.
+  */
+  const resultRef = useRef(result);
+  useEffect(() => {
+    resultRef.current = result;
+  }, [result]);
 
   const setMoves = useCallback((next: readonly ScenarioMove[]) => {
     setMovesState(next);
@@ -170,10 +201,23 @@ export function useCenario(loop: string | null = null): Cenario {
   const setHorizonS = useCallback((next: number) => {
     setHorizonState(next);
     setCursorState((atual) => Math.min(atual, next));
+    /*
+      Trocar o horizonte apaga o B, como no protótipo.
+
+      As duas séries passariam a ter comprimentos diferentes, e desenhar a B de
+      30 min num eixo de 10 min a espicharia três vezes: a comparação diria que
+      o cenário fixado é mais lento do que ele é. Apagar é o honesto — e é
+      visível, porque o botão volta a dizer "Fixar como B".
+    */
+    setB(null);
   }, []);
 
   const setCursorS = useCallback((next: number) => {
     setCursorState((atual) => (Number.isFinite(next) ? next : atual));
+  }, []);
+
+  const alternarB = useCallback(() => {
+    setB((atual) => (atual === null ? resultRef.current : null));
   }, []);
 
   const toggle = useCallback(() => {
@@ -225,12 +269,14 @@ export function useCenario(loop: string | null = null): Cenario {
     cursorS,
     playing,
     speed,
+    b,
     setMoves,
     setMode,
     setHorizonS,
     setCursorS,
     setSpeed,
     toggle,
+    alternarB,
   };
 }
 

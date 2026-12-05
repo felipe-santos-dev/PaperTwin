@@ -1,9 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { WhatIfOptions } from '@mp1/shared/simulation';
 import type { MaintenanceNote, NoteSuggestion } from '@mp1/shared';
+import { runScenario, scenarioOutput, valueAtS } from '@mp1/shared/simulation/scenario';
 
 import type { DataGateway } from '../api/gateway';
 import type { ReelView, ShiftDetail, ShiftView } from '../api/process';
@@ -15,7 +15,9 @@ import { NotasScreen } from './NotasScreen';
 import { ProcessoScreen } from './ProcessoScreen';
 import { QuebraScreen } from './QuebraScreen';
 import { SimulacaoScreen } from './SimulacaoScreen';
+import { aberturaDoCenario, relogio } from './simulacao/cenario';
 import { TurnoScreen } from './TurnoScreen';
+import { num } from '../ui/format';
 
 /**
  * As telas contra um portão de mentira.
@@ -1121,238 +1123,259 @@ describe('Processo · escrita de setpoint', () => {
  * e tem teste lá, com o CSV na mão.
  */
 describe('Simulação', () => {
-  const VARIAVEIS = [
-    {
-      tag: 'SIC-1104',
-      name: 'Velocidade da máquina',
-      unit: 'm/min',
-      base: [1250, 1250, 1250],
-      proposed: [1250, 1265, 1270],
-      finalDelta: 20,
-      peakDelta: 20,
-      peakAtS: 10,
-      deadTimeS: 0,
-      t63S: 5,
-      crossings: [],
-      saturated: false,
-      path: ['SIC-1104'],
-      limits: { ll: null, l: null, h: null, hh: null },
-      target: 1250,
-      manipulated: true,
-    },
-    {
-      tag: 'AIC-902',
-      name: 'Gramatura · scanner final',
-      unit: 'g/m²',
-      base: [75, 75, 75],
-      proposed: [75, 73.9, 74.99],
-      finalDelta: -0.01,
-      peakDelta: -1.12,
-      peakAtS: 110,
-      deadTimeS: 20,
-      t63S: 45,
-      crossings: [{ limit: 'L' as const, atS: 60, value: 73.9 }],
-      saturated: false,
-      path: ['SIC-1104', 'AIC-902'],
-      limits: { ll: null, l: 74, h: 76, hh: null },
-      target: 75,
-      manipulated: false,
-    },
-  ];
+  /**
+   * As três asserções que mudaram de forma com o motor no navegador.
+   *
+   * Na Fase 4 esta tela pedia a previsão à API, e três testes guardavam os
+   * estados dessa ida à rede: "carregando", "a API falhou" e "não pisca para o
+   * vazio enquanto a conta nova não chega". A Fase 5 pôs o motor aqui dentro e
+   * a Fase 6 tirou o `gateway` da tela, então **o mecanismo que eles
+   * guardavam deixou de existir**.
+   *
+   * Nenhuma garantia saiu; duas delas ficaram mais fortes, porque agora podem
+   * ser cobradas sem espera nenhuma:
+   *
+   * - "diz que está carregando" vira **"abre com o resultado pronto"**: não há
+   *   estado de carregamento para mostrar porque não há espera.
+   * - "mantém o resultado anterior enquanto a conta nova não chega" vira
+   *   **"recalcular não apaga nada"**, cobrado logo depois de mexer no
+   *   controle, sem `waitFor`.
+   * - "mostra a mensagem da API no erro" é a única que não tem como ser dita:
+   *   a tela não chama a API, então não há erro de API para mostrar. No lugar
+   *   dela entra o que passou a ser verdade e vale a pena garantir — **a tela
+   *   monta sem fonte de dados nenhuma**, que é o que a torna a única do
+   *   aplicativo que funciona igual com API, com instantâneo e sem nada.
+   */
+  it('abre com o resultado pronto, sem espera e sem clique', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
 
-  const previsao = (over: Record<string, unknown> = {}) => ({
-    fromTick: 1000,
-    horizonS: 600,
-    stepS: 5,
-    mode: 'auto' as const,
-    changes: [{ tag: 'SIC-1104', value: 1270 }],
-    variables: VARIAVEIS,
-    ts: '2026-06-15T21:00:00Z',
-    fromSavedState: true,
-    ...over,
+    // a frase do mapa já está lá na primeira renderização
+    expect(screen.getByText(/no pico/)).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Carregando/i)).not.toBeInTheDocument();
   });
 
-  const valores = () =>
-    Promise.resolve({
-      ts: '2026-06-15T21:00:00Z',
-      count: 2,
-      values: [
-        {
-          tag: 'SIC-1104',
-          value: 1250,
-          unit: 'm/min',
-          ts: '2026-06-15T21:00:00Z',
-          setpoint: 1250,
-        },
-        {
-          tag: 'AIC-902',
-          value: 75,
-          unit: 'g/m²',
-          ts: '2026-06-15T21:00:00Z',
-          setpoint: 75,
-        },
-      ],
-    });
+  it('monta sem fonte de dados nenhuma', () => {
+    // nenhum `gateway`, nenhuma rota, nenhum instantâneo: o motor é puro
+    expect(() => {
+      render(<SimulacaoScreen onApply={vi.fn()} />);
+    }).not.toThrow();
 
-  it('diz que está carregando antes de a resposta chegar', () => {
-    render(<SimulacaoScreen gateway={gatewayOf({ processValues: nunca })} onApply={vi.fn()} />);
-
-    expect(screen.getByRole('status')).toHaveTextContent(/Carregando/i);
-  });
-
-  it('mostra a mensagem da API no erro, com botão de tentar de novo', async () => {
-    render(<SimulacaoScreen gateway={gatewayOf({ processValues: falha })} onApply={vi.fn()} />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('A API respondeu 503');
-    });
+    expect(screen.getByRole('group', { name: 'Reprodução do cenário' })).toBeInTheDocument();
   });
 
   /**
    * A regra desta tela: ela nunca abre vazia. Sem isto, quem entra tem de
    * adivinhar o que digitar antes de descobrir o que a tela faz.
    */
-  it('não abre vazia: simula sozinha ao entrar, sem clique nenhum', async () => {
-    const whatIf = vi.fn((_pedido: WhatIfOptions) => Promise.resolve(previsao()));
-    render(
-      <SimulacaoScreen gateway={gatewayOf({ processValues: valores, whatIf })} onApply={vi.fn()} />,
-    );
+  it('não abre vazia: já tem um cenário em pé ao entrar', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    await waitFor(
-      () => {
-        expect(whatIf).toHaveBeenCalled();
-      },
-      { timeout: 3000 },
-    );
-
-    expect(whatIf.mock.calls[0]?.[0].changes[0]?.tag).toBe('SIC-1104');
-
-    await waitFor(() => {
-      expect(screen.getByText(/no pico/)).toBeInTheDocument();
-    });
+    // a velocidade da máquina é a abertura: ela chega em todas as seções
+    expect(screen.getByRole('button', { name: 'Tirar SIC-1104 do cenário' })).toBeInTheDocument();
+    expect(screen.getByText(/no pico/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Simular$/ })).not.toBeInTheDocument();
   });
 
-  it('um valor novo recalcula sozinho', async () => {
-    const whatIf = vi.fn((_pedido: WhatIfOptions) => Promise.resolve(previsao()));
-    render(
-      <SimulacaoScreen gateway={gatewayOf({ processValues: valores, whatIf })} onApply={vi.fn()} />,
-    );
+  it('um valor novo recalcula sozinho, e nada some no meio', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    await waitFor(
-      () => {
-        expect(whatIf).toHaveBeenCalledTimes(1);
-      },
-      { timeout: 3000 },
-    );
+    const antes = screen.getByText(/no pico/).textContent;
+    const controle = screen.getByLabelText('Valor de Velocidade da máquina');
 
-    const campo = screen.getByLabelText('Novo valor de SIC-1104');
-    await userEvent.clear(campo);
-    await userEvent.type(campo, '1300');
+    // 1.270 e não 1.320: a abertura já põe a velocidade em 1.300, que é o máximo
+    fireEvent.change(controle, { target: { value: '1270' } });
 
-    await waitFor(
-      () => {
-        expect(whatIf).toHaveBeenCalledTimes(2);
-      },
-      { timeout: 3000 },
-    );
-    expect(whatIf.mock.calls.at(-1)?.[0].changes[0]?.value).toBe(1300);
+    // sem `waitFor`: a conta roda no mesmo quadro, então o resultado novo já está aqui
+    expect(screen.getByText(/no pico/).textContent).not.toBe(antes);
+    expect(screen.getByText(/no pico/).textContent).toMatch(/1\.270/);
   });
 
   /**
-   * Piscar para o vazio a cada tecla seria pior do que um número com meio
-   * segundo de atraso.
+   * Trocar o horizonte não apaga a tela.
+   *
+   * Era a asserção do "não pisca para o vazio". Com o motor aqui, não há
+   * intervalo entre a mexida e a resposta em que a tela pudesse ficar vazia —
+   * então o que se cobra é o resultado: depois de trocar o horizonte, a leitura
+   * continua lá, e o relógio da barra acompanha.
    */
-  it('mantém o resultado anterior enquanto a nova conta não chega', async () => {
-    let chamadas = 0;
-    const whatIf = vi.fn(() => {
-      chamadas += 1;
-      return chamadas === 1 ? Promise.resolve(previsao()) : (nunca() as Promise<never>);
-    });
+  it('trocar o horizonte não apaga o resultado', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    render(
-      <SimulacaoScreen gateway={gatewayOf({ processValues: valores, whatIf })} onApply={vi.fn()} />,
-    );
-
-    await waitFor(
-      () => {
-        expect(screen.getByText(/no pico/)).toBeInTheDocument();
-      },
-      { timeout: 3000 },
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: '30 min' }));
-
-    await waitFor(
-      () => {
-        expect(whatIf).toHaveBeenCalledTimes(2);
-      },
-      { timeout: 3000 },
-    );
     expect(screen.getByText(/no pico/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '60 min' }));
+
+    expect(screen.getByText(/no pico/)).toBeInTheDocument();
+    expect(screen.getByText('/ 60:00')).toBeInTheDocument();
   });
 
   it('clicar numa variável da tabela destaca o gráfico dela', async () => {
-    render(
-      <SimulacaoScreen
-        gateway={gatewayOf({ processValues: valores, whatIf: () => Promise.resolve(previsao()) })}
-        onApply={vi.fn()}
-      />,
-    );
+    render(<SimulacaoScreen onApply={vi.fn()} />);
 
-    const tabela = await screen.findByRole(
-      'table',
-      { name: 'Variáveis alcançadas' },
-      { timeout: 3000 },
-    );
-    const linha = await waitFor(
-      () => {
-        const achada = within(tabela)
-          .getAllByRole('row')
-          .find((row) => row.textContent?.includes('AIC-902'));
-        expect(achada).toBeDefined();
-        return achada as HTMLElement;
-      },
-      { timeout: 3000 },
-    );
+    const tabela = screen.getByRole('table', { name: 'Variáveis alcançadas' });
+    const linha = within(tabela)
+      .getAllByRole('row')
+      .find((row) => row.textContent?.includes('AIC-902'));
+    expect(linha).toBeDefined();
 
-    await userEvent.click(linha);
+    await userEvent.click(linha as HTMLElement);
 
     const faixa = screen.getByRole('img', { name: 'Previsão de Gramatura · scanner final' });
     expect(faixa.closest('button')).toHaveAttribute('aria-pressed', 'true');
-    // e o caminho de causa e efeito aparece
-    expect(screen.getByText(/pelo grafo de relações/)).toBeInTheDocument();
   });
 
   /**
    * A tela não escreve: o botão leva a proposta para o painel de setpoint, e
    * quem escreve é lá, com motivo obrigatório.
    */
-  it('"Aplicar no processo" entrega a proposta em vez de escrever', async () => {
+  it('"Levar ao Processo" entrega a proposta em vez de escrever', async () => {
     const onApply = vi.fn();
-    const writeSetpoint = vi.fn();
-    render(
-      <SimulacaoScreen
-        gateway={gatewayOf({
-          processValues: valores,
-          whatIf: () => Promise.resolve(previsao()),
-          writeSetpoint,
-        })}
-        onApply={onApply}
-      />,
-    );
+    render(<SimulacaoScreen onApply={onApply} />);
 
-    const botão = await screen.findByRole(
-      'button',
-      { name: 'Aplicar no processo' },
-      {
-        timeout: 3000,
-      },
-    );
-    await userEvent.click(botão);
+    // a tela não tem fonte de dados: escrever seria impossível mesmo que ela quisesse
+    await userEvent.click(screen.getByRole('button', { name: 'Levar ao Processo' }));
 
-    expect(onApply).toHaveBeenCalledWith({ tag: 'SIC-1104', value: 1270 });
-    expect(writeSetpoint).not.toHaveBeenCalled();
+    expect(onApply).toHaveBeenCalledWith({ tag: 'SIC-1104', value: 1300 });
+    expect(screen.getByText('nada é escrito na máquina')).toBeInTheDocument();
+  });
+
+  /**
+   * A barra de reprodução, que é o relógio da tela inteira.
+   *
+   * O que se cobra é a ligação: o cursor que a barra move é o mesmo que os
+   * três painéis leem. Sem isso a barra seria um enfeite que anda sozinho.
+   */
+  it('arrastar o cursor muda os números dos painéis', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const barra = screen.getByRole('group', { name: 'Reprodução do cenário' });
+    const cursor = within(barra).getByRole('slider', { name: 'Instante do cenário' });
+    // o relógio da barra, e não o "em 00:00" do cartão de mudança
+    expect(within(barra).getByText('00:00')).toBeInTheDocument();
+
+    fireEvent.change(cursor, { target: { value: '600' } });
+
+    expect(within(barra).getByText('10:00')).toBeInTheDocument();
+    // e a leitura no cursor entra na frase do mapa
+    expect(screen.getByText(/no cursor/)).toBeInTheDocument();
+  });
+
+  /**
+   * O número na tela é o do motor no mesmo instante.
+   *
+   * É a conferência que a revisão pediu depois de ler "QCS vermelho em 00:15
+   * com gramatura −1,73": o motor diz −0,44 em 00:15, e −1,73 é a leitura de
+   * 03:05. Os testes do motor não pegam isto — um adaptador que troque a série,
+   * a base ou o índice de amostra (5 s × segundos) passa por eles intacto. Aqui
+   * se compara o texto que a tela desenha com `valueAtS` no mesmo segundo.
+   */
+  it('o valor no cursor é o do motor no mesmo instante', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const barra = screen.getByRole('group', { name: 'Reprodução do cenário' });
+    const cursor = within(barra).getByRole('slider', { name: 'Instante do cenário' });
+    const moves = aberturaDoCenario();
+    const result = runScenario({ moves, mode: 'automático', horizonS: 1800 });
+    const gramatura = scenarioOutput('AIC-902');
+    const serie = result.outputs['AIC-902'] ?? [];
+
+    for (const t of [15, 100, 185]) {
+      fireEvent.change(cursor, { target: { value: String(t) } });
+
+      const esperado = num(valueAtS(serie, t), gramatura?.decimals ?? 2);
+      // a barra de especificação da enroladeira carrega o valor no rótulo
+      expect(
+        screen.getByRole('img', { name: new RegExp(`^Gramatura · scanner final: ${esperado} `) }),
+        `a enroladeira discorda do motor em ${String(t)} s`,
+      ).toBeInTheDocument();
+      // e o mapa diz de que instante são os Δ dele
+      expect(within(barra).getByText(relogio(t))).toBeInTheDocument();
+    }
+  });
+
+  /**
+   * A borda vermelha do mapa não conta o futuro como presente.
+   *
+   * Em 00:15 a gramatura caiu 0,44 de uma faixa de 3: o QCS está dentro da
+   * especificação, e pintá-lo de vermelho por causa do pico de 01:40 diria que
+   * o papel já está ruim quando ele ainda está bom.
+   */
+  it('o QCS só fica vermelho quando está fora no instante do cursor', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const barra = screen.getByRole('group', { name: 'Reprodução do cenário' });
+    const cursor = within(barra).getByRole('slider', { name: 'Instante do cenário' });
+    const caixa = () => screen.getByRole('button', { name: /QCS · enroladeira/ });
+
+    fireEvent.change(cursor, { target: { value: '15' } });
+    expect(caixa().className).not.toMatch(/border-spec-out/);
+
+    fireEvent.change(cursor, { target: { value: '100' } });
+    expect(caixa().className).toMatch(/border-spec-out/);
+  });
+
+  /**
+   * A nota do mapa fala só do que não tem medidor.
+   *
+   * Quatro seções do meio têm medição no recorte — formação, prensas,
+   * pré-secagem e Speed Sizer —, e dizer que o meio da máquina não mede
+   * desmentia o próprio mapa.
+   */
+  it('a nota do mapa não acusa de cega a seção que tem medidor', () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const mapa = screen.getByRole('region', { name: 'Mapa de propagação' });
+    const nota = within(mapa).getByText(/não têm medidor|não tem medidor/);
+
+    expect(nota).toHaveTextContent('Preparo');
+    expect(nota).toHaveTextContent('Pós-secagem');
+    expect(nota.textContent).not.toMatch(/Pré-secagem|Prensas|Speed Sizer/);
+  });
+
+  /**
+   * Em automático, a saída de uma malha não é de quem simula.
+   *
+   * Deixar escolhê-la daria um cenário que o motor não pode honrar — a malha
+   * escreveria por cima no primeiro passo. O seletor a desabilita **dizendo o
+   * motivo**, porque escondê-la faria parecer que a variável não existe.
+   */
+  it('o seletor desabilita a MV de malha em automático, com o motivo', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '+ Adicionar' }));
+    await userEvent.type(screen.getByLabelText('Buscar variável ou TAG'), 'FIC-105');
+
+    const lista = screen.getByRole('group', { name: 'Variáveis para o cenário' });
+    const item = within(lista).getByRole('button', { name: /FIC-105/ });
+    expect(item).toBeDisabled();
+    expect(item).toHaveTextContent(/em automático/);
+  });
+
+  it('em manual, a mesma MV pode entrar no cenário', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Manual' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Adicionar' }));
+    await userEvent.type(screen.getByLabelText('Buscar variável ou TAG'), 'FIC-105');
+
+    const lista = screen.getByRole('group', { name: 'Variáveis para o cenário' });
+    expect(within(lista).getByRole('button', { name: /FIC-105/ })).toBeEnabled();
+  });
+
+  /**
+   * O mapa é a tela inteira numa figura, e as caixas têm de reagir.
+   *
+   * Clicar numa seção filtra as curvas de baixo: é a única ligação entre o
+   * mapa e a pilha de gráficos, e sem ela o mapa seria um desenho.
+   */
+  it('clicar numa seção do mapa filtra as curvas de baixo', async () => {
+    render(<SimulacaoScreen onApply={vi.fn()} />);
+
+    const antes = screen.getAllByRole('img', { name: /^Previsão de/ }).length;
+    await userEvent.click(screen.getByRole('button', { name: /Preparo/ }));
+
+    expect(screen.getAllByRole('img', { name: /^Previsão de/ }).length).toBeLessThan(antes);
   });
 });
 

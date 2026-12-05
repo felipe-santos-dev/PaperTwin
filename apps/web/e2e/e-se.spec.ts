@@ -1,16 +1,43 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * A tela de Simulação nos dois caminhos: com API e sem ela.
+ * A tela de Simulação: a previsão que sai sozinha, sem rede nenhuma.
  *
- * O que só o navegador prova é que o segundo caminho existe de verdade. No
- * modo de demonstração não há servidor para calcular: o estado do motor vem do
- * instantâneo e a conta roda num Web Worker, com o mesmo núcleo. Um teste de
- * unidade não pegaria um worker que não carrega, um import que o empacotador
- * pôs no lugar errado ou um `BASE_URL` que não acha o `sim-state.json`.
+ * ## Por que estes testes mudaram de alvo na Fase 6
+ *
+ * Até a Fase 5 esta tela tinha dois caminhos — pedia a previsão à API e, sem
+ * ela, rodava o mesmo núcleo num Web Worker a partir do instantâneo. A Fase 6
+ * tirou os dois: o cenário inteiro é calculado de forma síncrona no próprio
+ * render (`runScenario`, dentro de um `useMemo`), porque é isso que torna a
+ * barra de reprodução e o mapa de propagação possíveis — com uma ida à rede por
+ * quadro não haveria cursor de tempo, haveria uma fila de pedidos.
+ *
+ * Então o que o navegador ainda tem de provar deixou de ser "o segundo caminho
+ * existe" e passou a ser mais forte: **não existe caminho nenhum pela rede**.
+ * Um teste de unidade não pegaria uma chamada que voltou por descuido, um
+ * `useEffect` com estado de carregamento ou uma previsão que muda quando a API
+ * está no ar. Os três estão aqui.
+ *
+ * As asserções não saíram: a de "a previsão aparece sozinha" mudou de região
+ * (do painel das curvas para o mapa, que é onde a frase do cenário mora agora),
+ * e as duas que falavam de servidor e de worker viraram a afirmação contrária,
+ * que é o contrato novo. Está registrado em `reference/relatorio-fase-6.md`.
  */
 
+/** O mapa, onde a frase do cenário mora desde a Fase 6. */
+const mapa = (page: Page) => page.getByRole('region', { name: 'Mapa de propagação' });
+/** O painel das curvas, que continua desenhando uma série por variável. */
 const curvas = (page: Page) => page.getByRole('region', { name: 'Resposta prevista' });
+
+/**
+ * A frase do cenário, e só ela.
+ *
+ * `/sobe|cai/` sem as bordas de palavra pega também a linha de rodapé do mapa,
+ * porque "Cada **cai**xa mostra quando o efeito chega ali" tem "cai" dentro de
+ * "caixa" — e aí o modo estrito do Playwright acha dois elementos e para. As
+ * bordas resolvem: "caixa" não casa, "cai 2,78 g/m²" casa.
+ */
+const frase = (page: Page) => mapa(page).getByText(/\b(sobe|cai)\b/);
 
 test('a tecla 9 abre a Simulação já com uma previsão, sem clique nenhum', async ({ page }) => {
   await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
@@ -20,57 +47,43 @@ test('a tecla 9 abre a Simulação já com uma previsão, sem clique nenhum', as
   await page.keyboard.press('9');
 
   await expect(page).toHaveURL(/#simulacao$/);
-  await expect(curvas(page).getByText(/sobe|cai/)).toBeVisible({ timeout: 60_000 });
+  await expect(frase(page)).toBeVisible({ timeout: 60_000 });
   // e não existe botão de disparar a conta: ela sai sozinha
   await expect(page.getByRole('button', { name: /^Simular$/ })).toHaveCount(0);
 });
 
-test('com a API no ar, a previsão vem do servidor', async ({ page }) => {
-  const resposta = await page.request
-    .post('http://127.0.0.1:3333/process/what-if', {
-      data: { changes: [{ tag: 'SIC-1104', value: 1260 }], horizonS: 60, mode: 'auto' },
-      failOnStatusCode: false,
-    })
-    .catch(() => null);
-
-  test.skip(
-    resposta === null || resposta.status() === 404,
-    'a API em pé não tem POST /process/what-if: suba `npm run dev:api` deste commit',
-  );
-
+test('a previsão não passa pela rede, nem com a API no ar', async ({ page }) => {
+  // a API fica acessível de propósito: se a tela ainda pedisse, o pedido sairia
   const chamadas: string[] = [];
   page.on('request', (request) => {
     if (request.url().includes('/process/what-if')) chamadas.push(request.method());
   });
 
   await page.goto('/#simulacao');
-  await expect(curvas(page).getByText(/sobe|cai/)).toBeVisible({ timeout: 60_000 });
+  await expect(frase(page)).toBeVisible({ timeout: 60_000 });
 
-  expect(chamadas, 'a rota POST foi chamada').toContain('POST');
+  expect(chamadas, 'a rota de previsão não foi chamada').toEqual([]);
   expect(await curvas(page).locator('svg[aria-label^="Previsão de"]').count()).toBeGreaterThan(0);
 });
 
-test('sem API, a mesma previsão roda no navegador', async ({ page }) => {
-  const baixados: string[] = [];
-  page.on('response', (response) => {
-    const url = response.url();
-    if (url.includes('sim-state.json') || url.includes('whatif-worker')) baixados.push(url);
-  });
-
-  // a API some: a aplicação cai para o instantâneo, como no GitHub Pages
+test('a mesma previsão sai com a API no ar e sem ela', async ({ page }) => {
+  // a API some: a aplicação fica como no GitHub Pages
   await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
 
   await page.goto('/#simulacao');
-  await expect(curvas(page).getByText(/sobe|cai/)).toBeVisible({ timeout: 60_000 });
+  await expect(frase(page)).toBeVisible({ timeout: 60_000 });
+  const semApi = await frase(page).innerText();
+  const curvasSemApi = await curvas(page).locator('svg[aria-label^="Previsão de"]').count();
+  expect(curvasSemApi).toBeGreaterThan(0);
 
-  expect(
-    baixados.some((url) => url.includes('sim-state.json')),
-    'o estado do motor veio do instantâneo',
-  ).toBe(true);
-  expect(
-    baixados.some((url) => url.includes('whatif-worker')),
-    'o pedaço do worker foi baixado',
-  ).toBe(true);
+  // e agora com ela de volta: a tela não lê dado de fora, então a frase é a mesma
+  await page.unroute('**://127.0.0.1:3333/**');
+  await page.goto('/#turno');
+  await page.goto('/#simulacao');
+  await expect(frase(page)).toBeVisible({ timeout: 60_000 });
+
+  expect(await frase(page).innerText(), 'a frase do cenário é a mesma').toBe(semApi);
+  expect(await curvas(page).locator('svg[aria-label^="Previsão de"]').count()).toBe(curvasSemApi);
 });
 
 test('o pedaço do worker não entra no carregamento inicial', async ({ page }) => {
@@ -84,7 +97,7 @@ test('o pedaço do worker não entra no carregamento inicial', async ({ page }) 
 
   expect(
     scripts.filter((url) => /whatif-worker/.test(url)),
-    'o motor só é baixado quando alguém simula',
+    'o motor não é baixado no carregamento inicial',
   ).toEqual([]);
 });
 
@@ -95,25 +108,47 @@ test('o pedaço do worker não entra no carregamento inicial', async ({ page }) 
  * e da previsão de volta para o único lugar que escreve. Se uma das duas
  * pontas se perder, a tela de Simulação vira um brinquedo separado do processo.
  */
-test('"Simular esta malha" leva a malha, e "Aplicar no processo" traz o valor', async ({
-  page,
-}) => {
+test('"Simular esta malha" leva a malha, e "Levar ao Processo" traz o valor', async ({ page }) => {
   await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
   await page.goto('/#processo');
 
   const setpoint = page.getByRole('region', { name: 'Alteração de setpoint' });
   await expect(setpoint).toBeVisible({ timeout: 60_000 });
-  const malha = await setpoint.getByRole('combobox').first().inputValue();
+
+  /*
+    A malha é escolhida, e não a que o painel abre — e ela tem de mexer em algo.
+
+    Duas condições, e as duas importam. A primeira: desde a Fase 6 a Simulação
+    só honra a malha pedida quando ela está no recorte do cenário (16 entradas,
+    de 90 e tantas variáveis do processo); fora dele ela cai na abertura de
+    sempre, de propósito, porque chegar com um pedido e encontrar o nada é pior
+    que encontrar outra coisa funcionando. A queda está coberta em
+    `cenario.test.ts`.
+
+    A segunda: a FIC-105, primeira malha do preparo e escolha óbvia, é a **MV da
+    malha de gramatura** — em automático o motor não a move, porque quem escreve
+    nela é o controle. Com ela o cenário fica inerte, a frase diz "nenhuma
+    propriedade do papel se mexe" e o teste teria de aceitar duas respostas para
+    passar. A FIC-106 está na mesma seção, está no recorte e o motor a move: a
+    frase tem um final só, e a asserção volta a ser uma afirmação.
+  */
+  const malha = 'FIC-106';
+  await setpoint.getByRole('combobox').first().selectOption(malha);
 
   await setpoint.getByRole('button', { name: 'Simular esta malha' }).click();
 
   await expect(page).toHaveURL(/#simulacao$/);
-  const entrada = page.getByRole('region', { name: 'O que mexer' });
-  await expect(entrada.getByLabel('Malha', { exact: true })).toHaveValue(malha);
-  await expect(curvas(page).getByText(/sobe|cai|não move/)).toBeVisible({ timeout: 60_000 });
+  // a malha pedida é a mudança com que o cenário abre: o cartão dela está lá
+  const mudancas = page.getByRole('region', { name: 'Mudanças do cenário' });
+  await expect(mudancas.getByText(malha, { exact: true })).toBeVisible({ timeout: 60_000 });
+  // a frase tem um final só: o PCC move o cinzas, então ela diz "sobe" ou "cai"
+  await expect(frase(page)).toBeVisible({ timeout: 60_000 });
+  // e ela fala da malha que veio de Processo, não de outra
+  await expect(mapa(page).getByText(/Dosagem de PCC/)).toBeVisible();
 
-  const proposto = await entrada.getByLabel(`Novo valor de ${malha}`).inputValue();
-  await entrada.getByRole('button', { name: 'Aplicar no processo' }).click();
+  const controle = mudancas.getByRole('slider').first();
+  const proposto = await controle.inputValue();
+  await page.getByRole('button', { name: 'Levar ao Processo' }).click();
 
   await expect(page).toHaveURL(/#processo$/);
   const volta = page.getByRole('region', { name: 'Alteração de setpoint' });

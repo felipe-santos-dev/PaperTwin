@@ -522,3 +522,29 @@ E fica o caminho morto da previsão pela rede: `api/whatif.ts`,
 nenhum. Apagá-los encosta no `gateway` e na rota da API, que não são desta fase;
 a Fase 7, que refaz as seções de baixo e aposenta o tradutor, é onde eles saem
 junto — ou onde se decide que a rota continua existindo para outro uso.
+
+## Os commits da fase
+
+Três, um por pedaço, todos com a verificação verde acima.
+
+**`b178396` — tela do simulador com barra de reproducao, mapa de propagacao e papel na enroladeira**
+
+A tela e o que ela usa: `SimulacaoScreen.tsx`, `App.tsx` e, em
+`screens/simulacao/`, `Playback.tsx`, `Mudancas.tsx`, `Propagacao.tsx`,
+`Enroladeira.tsx`, `Curvas.tsx`, `cenario.ts`, `frase-cenario.ts` e
+`variaveis.ts`; `ui/help.ts` com os textos dos painéis novos; `Entrada.tsx`
+apagado, porque a coluna que ele desenhava virou "Mudanças do cenário". Junto
+vai `reference/MODO-CONTINUO.md`, com as regras de commit novas que o Felipe
+deu em 04/12 — elas valem a partir deste commit, e é por isso que ele é o
+primeiro.
+
+**`ed4abd4` — testes do simulador com o cursor conferido contra o motor**
+
+`cenario.test.ts` (28 testes: a conferência do Δ contra `valueAtS`, a amostra de
+15 s, a borda no cursor, o lugar do medidor, o vapor do G4, a nota e a grade do
+controle), o bloco da Simulação em `screens.test.tsx` (três testes novos na tela
+montada) e `e2e/e-se.spec.ts`, reescrito para a tela que não fala com a rede.
+
+**`492ef48` — registro de alteracoes**
+
+Este relatório e a seção da Fase 6 em `docs/progress.md`.

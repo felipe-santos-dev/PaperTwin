@@ -1,17 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { WhatIfChange } from '@mp1/shared/simulation';
 
 import { PageHeader } from '../ui/PageHeader';
 import { PageSection } from '../ui/SectionTitle';
-import { useCenario, type SecaoId } from './simulacao/cenario';
-import { Curvas } from './simulacao/Curvas';
-import { Efeitos } from './simulacao/Efeitos';
+import { Causa } from './simulacao/Causa';
+import { useCenario, type ScenarioMove, type SecaoId } from './simulacao/cenario';
+import { Cenarios } from './simulacao/Cenarios';
 import { Enroladeira } from './simulacao/Enroladeira';
 // a frase do cenário é do mapa, e só dele: ver o comentário em `frase`, abaixo
 import { Mudancas } from './simulacao/Mudancas';
+import { Objetivo } from './simulacao/Objetivo';
 import { Playback } from './simulacao/Playback';
 import { Propagacao } from './simulacao/Propagacao';
-import { variaveisDoCenario } from './simulacao/variaveis';
+import { Resposta } from './simulacao/Resposta';
+import { causaDoCenario } from './simulacao/grafo';
+import type { CenarioPronto } from './simulacao/prontos';
 
 /**
  * Simulador de processo — mude uma variável e veja o efeito andar pela máquina.
@@ -26,6 +29,20 @@ import { variaveisDoCenario } from './simulacao/variaveis';
  *
  * Sem isso não haveria barra de reprodução, nem frente de propagação, nem
  * números que acompanham o cursor: haveria uma fila de pedidos.
+ *
+ * ## O que mudou na Fase 7
+ *
+ * As duas seções de baixo eram um gráfico próprio e uma tabela, ambos escritos
+ * contra a forma que a API devolvia e mantidos vivos por um tradutor. Saíram.
+ * No lugar entraram quatro seções, e a ordem delas é uma ordem de perguntas:
+ * **o que aconteceu no tempo** (a pilha de faixas), **por onde isso andou** (o
+ * grafo e as relações usadas), **onde eu mexo para chegar ali** (o modo
+ * objetivo, que é o motor ao contrário) e **o que vale perguntar** (os oito
+ * cenários prontos, que são a tela se explicando).
+ *
+ * Os cenários prontos ficam por último de propósito, mesmo sendo a porta de
+ * entrada: no alto, eles empurrariam o cenário carregado — que é o assunto da
+ * tela — abaixo da dobra toda vez que alguém abrisse a página.
  *
  * ## As três colunas
  *
@@ -59,22 +76,26 @@ export interface SimulacaoScreenProps {
 export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) {
   const cenario = useCenario(loop);
   const [secaoFiltrada, setSecaoFiltrada] = useState<SecaoId | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  /** Qual cartão pronto está carregado, para ele ficar aceso. */
+  const [pronto, setPronto] = useState<string | null>(null);
 
-  const { result, moves, mode, horizonS, cursorS } = cenario;
+  const { result, moves, mode, horizonS, cursorS, b } = cenario;
+
+  const causa = causaDoCenario(result, moves, mode, horizonS);
 
   /*
-    As seções de baixo leem o mesmo resultado, traduzido.
+    Carregar um cenário é uma coisa só: mudanças, cursor em zero e play.
 
-    Elas foram escritas na Fase 4 contra a forma que a API devolvia, e a Fase 7
-    vai refazê-las como `Lanes`. Até lá, traduzir é melhor que manter a chamada
-    da API viva ao lado do motor: duas fontes para a mesma previsão acabariam
-    discordando na tela, e a que está errada seria a que ninguém olha.
+    Separar em três botões transformaria "ver o cenário 2" em três cliques, e o
+    primeiro deles — carregar sem reproduzir — mostra um mapa apagado, que é a
+    tela parecendo quebrada justamente para quem está aprendendo a usá-la.
   */
-  const variaveis = useMemo(
-    () => variaveisDoCenario(result, moves, mode, secaoFiltrada),
-    [result, moves, mode, secaoFiltrada],
-  );
+  const carregar = (escolhido: CenarioPronto) => {
+    setPronto(escolhido.id);
+    cenario.setMoves(escolhido.moves);
+    cenario.setCursorS(0);
+    if (!cenario.playing) cenario.toggle();
+  };
 
   return (
     <>
@@ -84,13 +105,76 @@ export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) 
           <>
             Mude uma ou várias variáveis e veja o efeito andar pela máquina ·{' '}
             <b className="font-mono font-semibold text-fg">{moves.length}</b>{' '}
-            {moves.length === 1 ? 'mudança' : 'mudanças'} · malhas em {mode}
+            {moves.length === 1 ? 'mudança' : 'mudanças'} · modelo FOPDT com{' '}
+            <b className="font-mono font-semibold text-fg">{causa.total}</b> relações,{' '}
+            <b className="font-mono font-semibold text-fg">{causa.comFonte}</b> usadas com fonte ·
+            malhas em {mode}
           </>
         }
         index={[
           { id: 's-tempo', label: 'Resposta' },
-          { id: 's-efeitos', label: 'Efeitos' },
+          { id: 's-causa', label: 'Causa e efeito' },
+          { id: 's-objetivo', label: 'Objetivo' },
+          { id: 's-cenarios', label: 'Cenários' },
         ]}
+        actions={
+          <>
+            {/*
+              "Fixar como B" é um comando sobre o cenário, e fica onde eles ficam.
+
+              Ele congela o resultado inteiro — as 28 séries —, não a pilha de
+              faixas; e o que ele produz aparece em dois lugares (a curva âmbar
+              e a comparação). No cabeçalho, ao lado de "Levar ao Processo", ele
+              fica junto do outro comando que age sobre o cenário todo, que é
+              como o protótipo o põe.
+
+              O nome muda porque ele é um interruptor: um botão que diga sempre
+              "Fixar como B" com um B já fixado mente sobre o estado da tela.
+            */}
+            <button
+              type="button"
+              onClick={cenario.alternarB}
+              aria-pressed={b !== null}
+              title={
+                b === null
+                  ? 'Congela o cenário de agora para comparar com o próximo'
+                  : 'Apaga o cenário fixado'
+              }
+              className={`rounded-md border px-3 py-1.5 text-sm whitespace-nowrap ${
+                b === null
+                  ? 'border-line-strong text-fg-2 hover:bg-hover'
+                  : 'border-alarm-2 text-alarm-2 hover:bg-alarm-2/10'
+              }`}
+            >
+              {b === null ? 'Fixar como B' : 'Limpar B'}
+            </button>
+
+            {/*
+              "Levar ao Processo" continua sendo a única saída para a máquina.
+
+              Ela não escreve: leva a proposta para o painel de setpoint, onde o
+              motivo é obrigatório e a escrita entra no registro auditado. A
+              primeira mudança do cenário é a que vai, porque é a que a frase do
+              mapa conta.
+            */}
+            <button
+              type="button"
+              disabled={moves.length === 0}
+              onClick={() => {
+                const primeira = moves[0];
+                if (primeira) onApply({ tag: primeira.tag, value: primeira.to });
+              }}
+              title={
+                moves.length === 0
+                  ? 'O cenário está vazio: não há proposta para levar'
+                  : 'Leva a primeira mudança do cenário para o painel de setpoint, em Processo'
+              }
+              className="rounded-md border border-action px-3 py-1.5 text-sm whitespace-nowrap text-action hover:bg-action/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Levar ao Processo
+            </button>
+          </>
+        }
       />
 
       <Playback
@@ -121,7 +205,11 @@ export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) 
           mode={mode}
           result={result}
           cursorS={cursorS}
-          onMoves={cenario.setMoves}
+          onMoves={(next: readonly ScenarioMove[]) => {
+            // mexer à mão tira o cartão aceso: o cenário já não é o pronto
+            setPronto(null);
+            cenario.setMoves(next);
+          }}
         />
 
         <Propagacao
@@ -137,63 +225,36 @@ export function SimulacaoScreen({ loop = null, onApply }: SimulacaoScreenProps) 
       </div>
 
       <PageSection id="s-tempo">
-        <Curvas
-          principal={variaveis}
-          comparado={null}
-          modo={mode === 'automático' ? 'auto' : 'manual'}
-          stepS={5}
+        <Resposta
+          result={result}
+          b={b}
+          moves={moves}
+          mode={mode}
+          cursorS={cursorS}
           horizonS={horizonS}
-          /*
-            A frase do mapa não se repete aqui.
-
-            Ela é longa e já está no alto da tela; repeti-la seria pedir que
-            alguém a lesse duas vezes para descobrir que é a mesma. O que esta
-            seção precisa dizer é outra coisa: quantas curvas ela está
-            mostrando e de que recorte, que é o que muda quando se clica numa
-            seção do mapa.
-          */
-          frase={
-            secaoFiltrada === null
-              ? `${String(variaveis.length)} ${variaveis.length === 1 ? 'variável alcançada' : 'variáveis alcançadas'} no horizonte de ${String(Math.round(horizonS / 60))} min · clique numa seção do mapa para filtrar.`
-              : `${String(variaveis.length)} ${variaveis.length === 1 ? 'variável' : 'variáveis'} em ${secaoFiltrada} · clique na seção de novo para ver todas.`
-          }
-          comparar={false}
-          onComparar={() => {
-            // a comparação de modos volta na Fase 7, junto com o "Fixar como B"
-          }}
-          podeComparar={false}
-          selected={selected}
-          onSelect={setSelected}
-          atualizando={false}
-          erro={null}
+          secaoFiltrada={secaoFiltrada}
+          onFiltrar={setSecaoFiltrada}
         />
       </PageSection>
 
-      <PageSection id="s-efeitos">
-        <Efeitos variables={variaveis} selected={selected} onSelect={setSelected} />
+      <PageSection id="s-causa">
+        <Causa result={result} moves={moves} mode={mode} horizonS={horizonS} />
       </PageSection>
 
-      {/*
-        "Levar ao Processo" continua sendo a única saída para a máquina.
+      <PageSection id="s-objetivo">
+        <Objetivo
+          mode={mode}
+          onSimular={(next: readonly ScenarioMove[]) => {
+            setPronto(null);
+            cenario.setMoves(next);
+            cenario.setCursorS(0);
+          }}
+        />
+      </PageSection>
 
-        Ela não escreve: leva a proposta para o painel de setpoint, onde o
-        motivo é obrigatório e a escrita entra no registro auditado. A primeira
-        mudança do cenário é a que vai, porque é a que a frase do mapa conta.
-      */}
-      {moves.length > 0 ? (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              const primeira = moves[0];
-              if (primeira) onApply({ tag: primeira.tag, value: primeira.to });
-            }}
-            className="rounded-md border border-action px-3 py-1.5 text-sm text-action hover:bg-action/10"
-          >
-            Levar ao Processo
-          </button>
-        </div>
-      ) : null}
+      <PageSection id="s-cenarios">
+        <Cenarios ativo={pronto} onCarregar={carregar} />
+      </PageSection>
     </>
   );
 }

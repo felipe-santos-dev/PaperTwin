@@ -120,15 +120,39 @@ export const HELP = {
   },
   'simulacao.curvas': {
     shows:
-      'Uma curva por variável alcançada, todas no mesmo eixo de tempo, com a leitura em palavras no alto.',
-    read: 'A cinza é o que aconteceria sem mexer e a azul é a proposta; o que importa é a distância entre as duas. O tracejado vertical é o tempo morto, o ▾ é o 63 % e a linha vermelha é onde a previsão cruza um limite.',
+      'Uma faixa por variável que se moveu: primeiro o que você mexeu, depois o que a malha fez, depois o que isso faz com o papel.',
+    read: 'A cinza tracejada é sem mexer, a colorida é o cenário, a âmbar tracejada é o B fixado e a banda ao fundo é a especificação. O que se lê é a distância entre elas. A vertical é o instante do cursor.',
     click:
-      '"Comparar modos" desenha automático e manual juntos, e o espaço entre eles é o que a malha faz. Clicar numa faixa destaca essa variável.',
+      '"Fixar como B" congela o cenário de agora para comparar com o próximo. Clicar numa seção do mapa filtra as faixas, e o chip com × desfaz.',
   },
-  'simulacao.efeitos': {
-    shows: 'O número de cada variável alcançada e por onde o efeito chegou nela.',
-    read: 'Δ fim é a variação no fim do horizonte e o pico é o maior desvio no meio — em automático a malha devolve a variável, e aí só o pico conta o que aconteceu. O caminho sai do grafo de relações do simulador.',
-    click: 'Clicar numa linha destaca o gráfico dela e mostra a cadeia de causa e efeito abaixo.',
+  'simulacao.causa': {
+    shows:
+      'O caminho que este cenário percorreu no modelo, em colunas: o que você mexeu, a variável do meio por onde o efeito passou e a propriedade final onde ele chegou.',
+    read: 'A borda esquerda é a cor do papel do nó: azul é o que você mexeu, violeta é o que a malha mexeu sozinha. A borda vermelha é a saída fora da especificação no fim do horizonte, e o ↺ é a malha corrigindo.',
+    click: 'Nada aqui é clicável: é o desenho do que a tela acabou de calcular.',
+  },
+  'simulacao.relacoes': {
+    shows:
+      'Uma linha por relação que este cenário percorreu, com o ganho, o tempo morto, a constante de tempo e de onde o número saiu.',
+    read: '"n de 23" diz quantas das relações do modelo o cenário usou. "pesquisa B" é número com fonte; "estimado" é ajuste de ordem de grandeza, e o que sai dele é indicação, não previsão.',
+    click: 'Nada aqui é clicável: é a prestação de contas do modelo.',
+  },
+  'simulacao.objetivo': {
+    shows:
+      'A pergunta ao contrário: escolha uma propriedade do papel e o valor onde quer chegar, e as opções aparecem ao lado.',
+    read: 'A faixa do controle é a especificação com 30 % de folga de cada lado, para caber o pedido de quem já está fora. A conta é de regime permanente: Δu = Δy ÷ K, sem trajetória.',
+    click: 'Um chip troca a propriedade; o controle escolhe o alvo e a lista ao lado se refaz.',
+  },
+  'simulacao.objetivo-opcoes': {
+    shows: 'Onde mexer para chegar ao alvo, da melhor opção para a pior, com o que cada uma custa.',
+    read: 'A ordem é viabilidade, briga com a malha, efeitos colaterais fora de especificação e só então rapidez. O tempo é até 63 % do efeito (θ + τ). Em automático, o setpoint da malha vem primeiro.',
+    click:
+      '"Simular" carrega a mudança no cenário, e aí o motor responde com a curva inteira. A opção fora da faixa do controle fica desabilitada, com o motivo.',
+  },
+  'simulacao.cenarios': {
+    shows: 'Oito cenários prontos, cada um com as mudanças que ele carrega e o que ele ensina.',
+    read: 'Eles não são exemplos bonitos: cada um mostra uma coisa que o modelo sabe e que uma tabela não conta — a malha devolvendo o desvio, o tempo morto longo, o caminho de duas pernas.',
+    click: 'Um clique carrega as mudanças, volta o cursor para 00:00 e já reproduz.',
   },
 
   // Replay de quebra

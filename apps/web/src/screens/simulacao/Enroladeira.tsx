@@ -7,9 +7,10 @@ import {
   type ScenarioResult,
 } from '@mp1/shared/simulation/scenario';
 
-import { num } from '../../ui/format';
+import { num, signedNum } from '../../ui/format';
 import { Panel } from '../../ui/Panel';
 import { noCursor, relogio } from './cenario';
+import { naRegua } from './faixas';
 
 /**
  * O papel na enroladeira: o que o cenário custa, em papel.
@@ -79,7 +80,15 @@ export function Enroladeira({ result, cursorS }: EnroladeiraProps) {
   return (
     <Panel
       title="Papel na enroladeira"
-      context="no instante do cursor"
+      /*
+        "em 01:40", e não "no instante do cursor".
+
+        A frase longa cortava em "no instante d…" na coluna de 300 px de
+        1.280, e um contexto cortado não diz nada. O relógio diz mais em menos
+        espaço: ele responde "de quando são estes números" com o número, que é
+        o que alguém compara com a barra de reprodução logo acima.
+      */
+      context={`em ${relogio(cursorS)}`}
       help="simulacao.enroladeira"
       bodyClassName="flex min-h-0 flex-col"
     >
@@ -137,10 +146,7 @@ function Numero({
         <small className="ml-1 text-[10px] font-normal text-fg-3">{unidade}</small>
       </p>
       {mexeu ? (
-        <p className="font-mono text-[11px] text-action">
-          {delta > 0 ? '+' : ''}
-          {num(delta, casas)}
-        </p>
+        <p className="font-mono text-[11px] text-action">{signedNum(delta, casas)}</p>
       ) : null}
     </div>
   );
@@ -168,24 +174,43 @@ function Propriedade({
   const delta = agora - saida.base;
   const fora = agora < saida.lo || agora > saida.hi;
 
-  /*
-    A régua é mais larga que a especificação, de propósito.
+  // a régua, com meia faixa de folga de cada lado e presa nas pontas: `naRegua`
+  const pos = (valor: number) => naRegua(valor, saida.lo, saida.hi);
 
-    Uma barra que terminasse nos limites não teria onde desenhar um valor que
-    saiu: ele encostaria na ponta e todo desvio fora pareceria do mesmo
-    tamanho. Meia faixa de folga de cada lado dá lugar ao que saiu e mantém a
-    banda ocupando o meio, que é onde o olho a procura.
+  /*
+    O marcador encosta na ponta da barra; nunca passa dela.
+
+    `pos` já prende o valor na régua, mas prender a posição não bastava: o
+    marcador é um disco de 10 px centrado no ponto, e em 0 % metade dele
+    ficava à esquerda da barra — um valor muito fora aparecia como um disco
+    cortado pelo lado de fora, que é a tela parecendo quebrada justamente
+    quando ela tem a notícia mais importante para dar.
+
+    `recuo` é o deslocamento que mantém o disco inteiro dentro: nenhum em 0 %,
+    a largura toda em 100 %, proporcional no meio. É a mesma conta que o
+    `-translate-x-1/2` fazia, só que presa às duas pontas em vez de fixa.
   */
-  const faixa = saida.hi - saida.lo || 1;
-  const min = saida.lo - faixa / 2;
-  const max = saida.hi + faixa / 2;
-  const pos = (valor: number) => ((Math.min(max, Math.max(min, valor)) - min) / (max - min)) * 100;
+  const recuo = (p: number, largura: number) =>
+    `calc(${p.toFixed(1)}% - ${((p * largura) / 100).toFixed(2)}px)`;
 
   return (
     <li className="border-b border-line px-1 py-2 last:border-0">
       <div className="flex items-baseline gap-2">
-        <span className={`text-xs ${fora ? 'text-spec-out' : 'text-fg-2'}`}>{saida.name}</span>
-        <span className="font-mono text-[10px] text-fg-3">{saida.tag}</span>
+        {/*
+          O nome quebra em duas linhas; não corta.
+
+          Cortar punha "Gramatura · scanne…" na coluna de 300 px de 1.280, e
+          um nome cortado no meio de uma palavra obriga a adivinhar qual
+          propriedade é. Em duas linhas ele cabe inteiro, e a linha só fica
+          alta nas poucas propriedades de nome comprido.
+        */}
+        <span className={`text-xs leading-tight ${fora ? 'text-spec-out' : 'text-fg-2'}`}>
+          {saida.name}
+        </span>
+        {/* a TAG não quebra: ela é um identificador, e "AIC-" sobre "902" não é um */}
+        <span className="shrink-0 font-mono text-[10px] whitespace-nowrap text-fg-3">
+          {saida.tag}
+        </span>
         <b className={`ml-auto font-mono text-sm ${fora ? 'text-spec-out' : ''}`}>
           {num(agora, saida.decimals)}
           <small className="ml-1 text-[10px] font-normal text-fg-3">{saida.unit}</small>
@@ -209,20 +234,19 @@ function Propriedade({
         <i
           aria-hidden="true"
           className="absolute top-0 h-2.5 w-px bg-fg-3"
-          style={{ left: `${pos(saida.base).toFixed(1)}%` }}
+          style={{ left: recuo(pos(saida.base), 1) }}
         />
         <i
           aria-hidden="true"
-          className={`absolute top-0 size-2.5 -translate-x-1/2 rounded-full ${fora ? 'bg-spec-out' : 'bg-fg'}`}
-          style={{ left: `${pos(agora).toFixed(1)}%` }}
+          className={`absolute top-0 size-2.5 rounded-full ${fora ? 'bg-spec-out' : 'bg-fg'}`}
+          style={{ left: recuo(pos(agora), 10) }}
         />
       </div>
 
       <div className="mt-0.5 flex items-baseline justify-between font-mono text-[10px] text-fg-3">
         <span>{num(saida.lo, saida.decimals)}</span>
         <span className={delta === 0 ? '' : fora ? 'text-spec-out' : 'text-action'}>
-          {delta > 0 ? '+' : ''}
-          {num(delta, saida.decimals)}
+          {signedNum(delta, saida.decimals)}
         </span>
         <span>{num(saida.hi, saida.decimals)}</span>
       </div>

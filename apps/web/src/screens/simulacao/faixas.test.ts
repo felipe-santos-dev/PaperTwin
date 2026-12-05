@@ -6,7 +6,7 @@ import {
 } from '@mp1/shared/simulation/scenario';
 import { describe, expect, it } from 'vitest';
 
-import { faixasDoTempo, marcasDoTempo, textoDoPico, vaziaPorque } from './faixas';
+import { faixasDoTempo, marcasDoTempo, naRegua, textoDoPico, vaziaPorque } from './faixas';
 
 /**
  * A pilha de faixas só mostra quem tem notícia, e na ordem da causa.
@@ -174,5 +174,34 @@ describe('faixas da resposta no tempo', () => {
   it('a pilha vazia diz por que está vazia', () => {
     expect(vaziaPorque(null)).toMatch(/Nenhuma variável/);
     expect(vaziaPorque('preparo')).toMatch(/preparo/);
+  });
+});
+
+/**
+ * A régua da enroladeira, e o que ela faz com um valor fora da escala.
+ *
+ * A barra existe para responder "está bom?" antes de alguém ler o número, e
+ * ela só responde isso enquanto o marcador estiver nela. Um valor muito fora
+ * encosta na ponta e para ali.
+ */
+describe('a régua da enroladeira', () => {
+  const LO = 73.5;
+  const HI = 76.5;
+
+  it('põe a especificação no terço do meio', () => {
+    expect(naRegua(LO, LO, HI)).toBeCloseTo(25, 6);
+    expect(naRegua(HI, LO, HI)).toBeCloseTo(75, 6);
+    expect(naRegua((LO + HI) / 2, LO, HI)).toBeCloseTo(50, 6);
+  });
+
+  it('prende o marcador nas pontas, por mais fora que o valor esteja', () => {
+    expect(naRegua(0, LO, HI)).toBe(0);
+    expect(naRegua(-1e6, LO, HI)).toBe(0);
+    expect(naRegua(1e6, LO, HI)).toBe(100);
+  });
+
+  /** Uma especificação de largura zero não pode virar divisão por zero. */
+  it('aguenta uma faixa degenerada sem devolver NaN', () => {
+    expect(Number.isFinite(naRegua(5, 5, 5))).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import {
   type ScenarioResult,
 } from '@mp1/shared/simulation/scenario';
 
+import { signedNum } from '../../ui/format';
 import { Panel } from '../../ui/Panel';
 import { noCursor, relogio } from './cenario';
 
@@ -109,7 +110,23 @@ export function Mudancas({ moves, mode, result, cursorS, onMoves }: MudancasProp
             setAbrindo((atual) => !atual);
           }}
           aria-expanded={abrindo}
-          className="rounded border border-line2 px-2 py-0.5 text-xs text-fg-2 hover:border-action hover:text-fg"
+          /*
+            `shrink-0 whitespace-nowrap`: este aside não cede, e tem de dizê-lo.
+
+            A coluna tem 280 px a 1.280, e o cabeçalho do painel reparte-a
+            entre o título, este botão e o "?". O `Panel` põe `min-w-0` em todo
+            filho do aside, para que uma legenda comprida encolha em vez de
+            estourar; um **botão** não é legenda — encolhido, ou ele quebra o
+            rótulo em duas linhas por cima do "?", ou corta "+ Adicionar" em
+            silêncio aos 58 px. Ele pede 66 px e são 66 px que ele precisa.
+
+            Com os três sem ceder, o cabeçalho cabe: medido pelo teste de
+            larguras, nas quatro (1.280, 1.366, 1.440 e 1.920), sem corte nem
+            sobreposição. Se um dia um título mais longo entrar aqui, é o
+            teste que avisa — e aí a saída é encurtar o título, porque meio
+            botão não se clica e meio título ainda se lê.
+          */
+          className="shrink-0 rounded border border-line2 px-1.5 py-0.5 text-[11px] whitespace-nowrap text-fg-2 hover:border-action hover:text-fg"
         >
           + Adicionar
         </button>
@@ -250,27 +267,42 @@ function Cartao({
         className="my-1.5 w-full accent-action"
       />
 
-      <div className="flex items-center gap-1 text-[11px] text-fg-3">
-        <span className={delta === 0 ? '' : cor.texto}>
-          Δ {delta > 0 ? '+' : ''}
-          {delta.toFixed(entrada.decimals)} {entrada.unit}
-        </span>
-        <span className="ml-auto">em</span>
-        {SCHEDULE_AT_S.map((atS) => (
-          <button
-            key={atS}
-            type="button"
-            aria-pressed={move.atS === atS}
-            onClick={() => {
-              onChange({ ...move, atS });
-            }}
-            className={`rounded-sm border px-1.5 py-px font-mono text-[10px] ${
-              move.atS === atS ? 'border-action text-fg' : 'border-line2 text-fg-3'
-            }`}
-          >
-            {relogio(atS)}
-          </button>
-        ))}
+      {/*
+        O Δ e os cinco instantes em linhas separadas, e não na mesma.
+
+        Na mesma linha eles não cabiam: cinco botões de "00:00" ocupam uns
+        230 px e o cartão tem 300 px de dentro, então o Δ empurrava a fila e o
+        último botão — "10:00", justamente o de maior atraso — saía pela borda
+        direita do cartão. Cortado, ele parecia um botão pela metade em vez de
+        um valor escolhível, e nas duas larguras, porque o cartão tem a mesma
+        largura em 1280 e em 1920.
+
+        Empilhar resolve sem esconder nada: o Δ fica inteiro na sua linha, a
+        fila ganha o cartão todo e `flex-wrap` segura o caso de uma unidade
+        mais longa aparecer no catálogo depois.
+      */}
+      <div className="text-[11px] text-fg-3">
+        <p className={delta === 0 ? '' : cor.texto}>
+          Δ {signedNum(delta, entrada.decimals)} {entrada.unit}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-1">
+          <span>em</span>
+          {SCHEDULE_AT_S.map((atS) => (
+            <button
+              key={atS}
+              type="button"
+              aria-pressed={move.atS === atS}
+              onClick={() => {
+                onChange({ ...move, atS });
+              }}
+              className={`rounded-sm border px-1.5 py-px font-mono text-[10px] ${
+                move.atS === atS ? 'border-action text-fg' : 'border-line2 text-fg-3'
+              }`}
+            >
+              {relogio(atS)}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

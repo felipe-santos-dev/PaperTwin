@@ -10,6 +10,7 @@ import {
   type ScenarioResult,
 } from '@mp1/shared/simulation/scenario';
 
+import { signedNum } from '../../ui/format';
 import { noCursor, relogio, type SecaoId } from './cenario';
 
 /**
@@ -175,12 +176,34 @@ export function marcasDoTempo(horizonS: number): readonly string[] {
 /** "pico −2,78 em 01:40", a segunda linha da coluna da direita. */
 export function textoDoPico(faixa: FaixaDoTempo): string | undefined {
   if (!faixa.pico) {
-    const delta = faixa.noCursor - faixa.base;
-    const sinal = delta > 0 ? '+' : '';
-    return `${sinal}${delta.toFixed(faixa.decimals)} ${faixa.unit}`;
+    return `${signedNum(faixa.noCursor - faixa.base, faixa.decimals)} ${faixa.unit}`;
   }
-  const sinal = faixa.pico.delta > 0 ? '+' : '';
-  return `pico ${sinal}${faixa.pico.delta.toFixed(faixa.decimals)} em ${relogio(faixa.pico.atS)}`;
+  return `pico ${signedNum(faixa.pico.delta, faixa.decimals)} em ${relogio(faixa.pico.atS)}`;
+}
+
+/**
+ * Onde o marcador fica na régua da enroladeira, de 0 a 100.
+ *
+ * A régua é mais larga que a especificação de propósito: meia faixa de folga
+ * de cada lado. Uma barra que terminasse nos limites não teria onde desenhar
+ * um valor que saiu — ele encostaria na ponta e todo desvio fora pareceria do
+ * mesmo tamanho. Com a folga, a banda ocupa o meio, que é onde o olho a
+ * procura, e o que saiu tem para onde ir.
+ *
+ * Fora da folga, o marcador **encosta na ponta e para ali**. Isto é escolha, e
+ * é a escolha certa: um marcador que saísse da barra viraria um ponto solto no
+ * painel, e a tela pareceria quebrada justamente no cenário que ela existe
+ * para mostrar. Quem precisa do número exato tem-no escrito ao lado; a barra
+ * responde "saiu, e saiu muito", e para isso a ponta basta.
+ *
+ * Está aqui, e não dentro do componente, porque é a única parte da barra que
+ * um teste consegue cobrar sem montar nada.
+ */
+export function naRegua(valor: number, lo: number, hi: number): number {
+  const faixa = hi - lo || 1;
+  const min = lo - faixa / 2;
+  const max = hi + faixa / 2;
+  return ((Math.min(max, Math.max(min, valor)) - min) / (max - min)) * 100;
 }
 
 /** O rótulo da saída que o cenário não alcança, mas o B alcançava. */

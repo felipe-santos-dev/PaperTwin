@@ -928,3 +928,164 @@ outros dezoito, e a tela abre nesse ensaio.
 Todo bloco novo tem o "?" com as mesmas três linhas (o que mostra, como ler, o
 que dá para clicar), e a busca acha as dez telas — inclusive as que não estão na
 barra lateral.
+
+---
+
+## 17. O ciclo do layout novo e do simulador (Fases 0 a 8)
+
+As seções 1 a 16 descrevem o gêmeo até o ciclo anterior. Este é outro ciclo, com
+numeração própria — a do `reference/prompt-layout-e-simulador.md` —, e o que ele
+fez foi duas coisas: pôr as nove telas no layout novo e tirar a simulação da
+rede.
+
+### 17.1 O que mudou para quem usa
+
+**A previsão não espera mais ninguém.** Até a Fase 5, mexer numa variável no
+Simulador mandava um pedido à API e esperava a resposta. Agora o motor roda no
+navegador: o cenário inteiro — 721 instantes de cada uma das 28 séries — existe
+antes de a barra de reprodução andar o primeiro quadro. Isso não é encanamento,
+é o que torna a tela possível: um cursor de tempo que precisasse de uma ida à
+rede por posição não seria uma barra de reprodução, seria uma fila.
+
+**O Simulador virou uma tela de verdade.** Barra de reprodução com 10×, 30× e
+90×; mapa da máquina mostrando por onde o efeito anda e quando chega em cada
+seção; o papel na enroladeira com as nove propriedades finais na régua da
+especificação; a pilha de faixas com o cenário, a linha de "sem mexer" e o
+cenário fixado como B; o grafo de causa e efeito com a tabela das relações
+usadas; o modo objetivo, que responde "onde eu mexo para chegar ali"; e oito
+cenários prontos que carregam e reproduzem num clique.
+
+**Nada disso escreve na máquina.** O rodapé da coluna de mudanças diz isso o
+tempo todo, e a única saída é "Levar ao Processo", que leva a proposta ao painel
+de setpoint — onde o motivo é obrigatório e a escrita entra no registro
+auditado.
+
+**O site funciona sem API.** Era o defeito que a Fase 0 foi levantar: o Pages
+ficava em "Carregando…". Hoje as nove telas abrem do instantâneo de
+demonstração, e o Simulador em particular não lê nada de fora — há um teste de
+ponta a ponta que derruba a API e cobra que a mesma previsão saia.
+
+### 17.2 Quantas relações têm fonte, e qual é a estimada
+
+O recorte do simulador é **16 entradas, 12 saídas** (9 delas propriedades finais
+do papel), **2 malhas** (gramatura e umidade final) e **23 relações** de
+primeira ordem com tempo morto.
+
+| origem                       | quantas |
+| ---------------------------- | ------: |
+| pesquisa B (fonte declarada) |  **22** |
+| estimada                     |   **1** |
+
+A estimada é uma só, e vale nomeá-la no README em vez de dizer "algumas":
+
+**`AIC-901 → AIC-903`** — umidade antes da colagem → umidade final.
+K = 0,35 · θ = 25 s · τ = 30 s, `source: 'assumed'`.
+
+Ela existe porque sem ela o modelo não liga o vapor da pré-secagem à umidade
+final: o caminho real é `PIC-514 → AIC-901 → AIC-903`, e a segunda perna é a que
+a pesquisa não cobre. O número é um ajuste de ordem de grandeza — a umidade que
+entra na colagem não chega inteira ao fim, e 0,35 é a fração que o modelo
+assume.
+
+A tela não esconde isso. A tabela "Relações usadas" marca a linha como
+"estimado" em âmbar; a faixa da umidade final ganha o selo "inclui relação
+estimada" **quando o caminho estimado participou daquele cenário** — e não
+sempre, porque um selo aceso em todo cenário que mova a umidade seria ruído; e
+o modo objetivo avisa "inclui relação estimada" na opção que passa por ela.
+
+### 17.3 Antes × depois, medido
+
+Medido nesta máquina, em build de produção servido por `vite preview`, com a
+versão do fim da Fase 8.
+
+**Tamanho do pacote** (`apps/web/dist/assets/`):
+
+| arquivo              | fim da Fase 6 |               fim da Fase 8 |
+| -------------------- | ------------: | --------------------------: |
+| `index-*.js`         |        399 kB |                  **412 kB** |
+| `three-*.js`         |      1.674 kB |                **1.674 kB** |
+| `react-*.js`         |             — |                      222 kB |
+| `index-*.css`        |             — |                       51 kB |
+| `whatif-worker-*.js` |         75 kB | **75 kB** (morto, ver 17.5) |
+
+As quatro seções novas da Fase 7 custaram 13 kB no `index`, e o `three` — que é
+três quartos do peso — não é baixado por quem não abre a cena 3D.
+
+**Tempo até a primeira tela** (mediana de cinco carregamentos de `#turno`, até o
+`<h1>` ficar visível):
+
+|                                     |    mediana |
+| ----------------------------------- | ---------: |
+| com a API no ar                     | **197 ms** |
+| sem API, do instantâneo             | **427 ms** |
+| tela do Simulador, pronta para usar | **362 ms** |
+
+O modo sem API é o mais lento, e isso não é um defeito do modo: o instantâneo é
+um arquivo JSON por recurso, então a tela faz mais pedidos — só que estáticos, e
+nenhum deles depende de um servidor de pé.
+
+**A conta do cenário** (`runScenario`, mediana de 21 rodadas):
+
+| horizonte  |     mediana |     pior |
+| ---------- | ----------: | -------: |
+| 10 min     |     0,64 ms |  1,95 ms |
+| 30 min     |     1,31 ms |  2,09 ms |
+| **60 min** | **3,19 ms** | 16,64 ms |
+
+O orçamento que a Fase 5 fixou em teste era **30 ms para 60 min**; a mediana
+medida é um décimo disso. É esse número que permite a conta morar num `useMemo`
+comum, sem estado de carregamento.
+
+**Reação ao controle deslizante** (20 mudanças seguidas no valor da velocidade,
+medindo do evento até o React terminar):
+
+|                                       |    mediana |    pior |
+| ------------------------------------- | ---------: | ------: |
+| recálculo + redesenho da tela inteira | **9,4 ms** | 11,2 ms |
+
+Cabe num quadro de 60 Hz (16,7 ms) com folga, com as quatro seções de baixo
+montadas. Arrastar o controle recalcula a cada pixel, sem espera e sem
+debounce — o que a tela anterior precisava, com 320 ms de espera desde a última
+mexida para não mandar trinta pedidos à API.
+
+### 17.4 Checklist de deploy do GitHub Pages
+
+O workflow é `.github/workflows/pages.yml`, dispara no push para `main` e no
+botão manual.
+
+1. **`Settings > Pages > Source` em "GitHub Actions"**, não em "Deploy from a
+   branch". Com "branch" o workflow roda, o artefato sobe e nada troca.
+2. **`VITE_BASE` sai do nome do repositório** (`/${{ github.event.repository.name }}/`).
+   O site não vive na raiz do domínio; com a base errada, o HTML carrega e todos
+   os `assets/` dão 404.
+3. **`VITE_API_URL` é opcional, e o passo a remove quando está vazia.** Isso é
+   de propósito: uma string vazia apontaria o `fetch` para o próprio
+   `github.io`, e a tela ficaria esperando um servidor que não existe em vez de
+   cair no instantâneo. Para publicar sem API, **não** defina a variável.
+4. **O passo de build tem de ser `npm run build --workspace @mp1/web`**, que é
+   `npm run demo:data && vite build`. O instantâneo é gerado no CI e **não** é
+   commitado: `apps/web/public/demo/` está no `.gitignore`. Trocar por um `vite
+build` direto publica o site sem o modo de demonstração, que é como quase
+   todo mundo o vê.
+5. **A rota inicial é `#turno`**, e ela abre sem API. Conferir depois de
+   publicar: abrir a raiz do site com a aba de rede aberta e ver que nenhum
+   pedido sai para fora do domínio do Pages, e que nenhuma tela fica em
+   "Carregando…". São dez rotas: `#turno`, `#processo`, `#laboratorio`,
+   `#bobinas`, `#mancais`, `#rondas`, `#notas`, `#simulacao` e `#quebra` — as
+   nove de painel, que são as das capturas — mais `#maquina`, a cena 3D, que
+   tem captura própria porque leva o `three` junto.
+6. **O Simulador é o teste mais rápido de que o modo sem API está certo**: ele
+   não lê nada do servidor, então se ele desenhar as curvas e o mapa, o motor
+   está no pacote e rodando no navegador.
+7. **A cena 3D (`#maquina`) é o pedaço pesado**, e ela é carregada sob demanda.
+   Se a primeira tela estiver lenta no Pages, conferir se o `three` não voltou
+   para o pacote inicial — `e2e/e-se.spec.ts` já cobra o caso irmão, o worker.
+
+### 17.5 O que ficou de pendência
+
+`apps/web/src/api/whatif.ts`, `api/whatif-worker.ts`, `gateway.whatIf` e
+`fetchWhatIf` não têm chamador nenhum desde a Fase 6, e desde a Fase 7 nem
+indireto — mas o worker continua sendo empacotado, 75 kB que ninguém importa.
+Apagá-los encosta no `gateway` e na rota `/process/what-if` da API, e a decisão
+de manter ou não a rota (ela pode servir a outro consumidor) não era destas
+fases.

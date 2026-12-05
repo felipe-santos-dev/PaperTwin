@@ -5303,3 +5303,52 @@ a 112 px ("Gramatura · scan…", agora 150 px e quebrando com as palavras
 inteiras), a dica no cabeçalho do mapa a 1.280 px (foi para o subtítulo da seção
 de baixo, que tem a largura da página) e a contagem no painel das mudanças, que
 cortava em "1 mud…" e empurrava o "+ Adicionar" para duas linhas.
+
+## Simulador no navegador, parte de baixo — Fase 7
+
+As quatro seções abaixo da dobra do Simulador. A Fase 6 tinha deixado as duas
+antigas vivas por um tradutor (`variaveis.ts`) que fingia ser a resposta da API
+para que `Curvas.tsx` e `Efeitos.tsx`, escritos na Fase 4, continuassem
+desenhando. O tradutor saiu junto com os dois.
+
+No lugar entraram quatro, e a ordem delas é uma ordem de perguntas: **Resposta
+no tempo** (o que aconteceu), **Causa e efeito** (por onde andou), **Modo
+objetivo** (onde mexer para chegar ali) e **Cenários prontos** (o que vale
+perguntar). Os prontos ficam por último mesmo sendo a porta de entrada: no alto,
+eles empurrariam o cenário carregado abaixo da dobra toda vez que a página
+abrisse.
+
+A "Resposta no tempo" é `Lanes`, o componente compartilhado — e com isso a tela
+passa a ter **uma** forma de desenhar série, igual à do Turno e à de Bobinas, em
+vez de um gráfico próprio que só ela sabia ler.
+
+### A cor que não existia
+
+`--color-violet` não estava no `@theme`. No Tailwind v4 uma classe sem variável
+de tema não gera nada e ninguém reclama — então `text-violet`,
+`border-l-violet` e `var(--color-violet)`, commitados na Fase 6 em
+`Mudancas.tsx` e `Propagacao.tsx`, vinham renderizando sem cor. Não é uma cor a
+mais: setpoint, atuador e perturbação produzem curvas parecidas e querem dizer
+coisas diferentes, e a cor é o que as separa.
+
+### Dois defeitos que os testes acharam
+
+A MV de uma malha pedida à mão em automático ganhava a cor de "você mexeu" no
+grafo — o motor descarta esse pedido, e a tela creditava à pessoa o trabalho do
+controle.
+
+E um teste de ponta a ponta que mentia: `noInstante` punha o cursor atribuindo
+`input.value` direto, e o React descarta o evento quando o rastreador escondido
+dele já tem o mesmo valor. Os dois testes do cenário 2 liam o instante 00:00
+enquanto seus nomes diziam 01:40 e 30:00. A correção chama o `set` do protótipo
+de `HTMLInputElement`, e o ajudante agora confere no relógio da barra antes de
+seguir.
+
+### E o que só a conferência das capturas pegou
+
+Quatro coisas, nenhuma delas visível em teste: o título "Pelo caminho" em cima
+de propriedades finais (os títulos das colunas eram indexados por posição, e as
+colunas vazias saem do desenho); `τ` e `origem` encostadas na tabela de
+relações; o motivo da melhor opção do modo objetivo pintado da mesma cor âmbar
+das contraindicações; e o resumo das mudanças separando o nome do cartão de
+cenário do próprio subtítulo.

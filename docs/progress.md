@@ -5211,3 +5211,95 @@ teste cobra que ela não se mexa **nada** antes dos 45 s (os 20 s de uma relaç�
 mais os 25 s da outra), que o meio do caminho já esteja andando antes disso, e
 que o valor final seja o produto dos dois ganhos. As três juntas distinguem
 "encadeou" de "ligou direto".
+
+## Simulador no navegador, parte de cima — Fase 6
+
+A barra de reprodução, as três colunas e o mapa de propagação. É a fase em que o
+motor da Fase 5 vira tela, e está contada inteira em
+`reference/relatorio-fase-6.md`.
+
+O `gateway` saiu da assinatura do simulador. `runScenario` roda num `useMemo`, e
+o cenário inteiro existe antes de a barra andar o primeiro quadro — é isso que
+torna a barra possível: um cursor que precisasse de uma ida à rede por posição
+seria uma fila, não uma reprodução. Esta passou a ser a única tela que não
+depende de fonte de dados nenhuma, e funciona igual com API, com instantâneo e
+sem nada.
+
+**As três cores do mapa não são uma escala.** "Mexeu", "efeito chegou" e "fora
+de especificação" respondem a perguntas diferentes, e uma seção pode ser as três
+ao mesmo tempo; a borda mostra a mais grave, na ordem da legenda. O tempo de
+chegada sai de `analysis[tag].arrivalS` — a soma dos atrasos das relações que o
+efeito percorreu —, e não de uma animação com um atraso escolhido para ficar
+bonito.
+
+**O que o mapa não sabe, ele diz — e só o que ele não sabe.** A primeira versão
+desta linha dizia que o meio da máquina tem entradas e não medições, e isso era
+falso: o recorte mede o processo no fim da formação (AIC-306), depois das prensas
+(AI-407) e no fim da pré-secagem (AIC-901, o scanner 1), além do pickup no Speed
+Sizer (XI-606A). Quatro seções do meio têm tempo de chegada de verdade, e é por
+isso que economizar vapor no G4 acende a pré-secagem (00:25) antes do QCS
+(01:00). A nota ficou para Preparo e Pós-secagem, que realmente não têm medidor
+no recorte, e a lista sai do catálogo (`SECOES_SEM_MEDICAO`) para não envelhecer
+de novo.
+
+**A borda vermelha passou a ser leitura do cursor.** Ela saía de `outOfSpecS`,
+que conta o cenário inteiro: no instante 00:15 o QCS acendia vermelho por causa
+de um pico de 01:40, ao lado de um Δ que era o presente — a figura contando o
+futuro como se fosse agora. Agora `foraDeEspec` é lida no mesmo instante do Δ, e
+o que vai acontecer está no tempo de chegada, na frase e em `foraNoHorizonte`.
+
+**Em automático, a MV da malha não é de quem simula.** O seletor a desabilita
+dizendo o motivo em vez de escondê-la, e a ação da malha aparece como cartão
+tracejado com a curva da MV: sem isso, metade do que acontece no cenário seria
+invisível.
+
+### O "−1,73 em 00:15" da revisão
+
+A revisão leu, na conferência das capturas, "QCS vermelho em 00:15 com gramatura
+−1,73". Os dois números são do motor e de relógios diferentes: 00:15 é a
+**chegada** no QCS (`arrivalS`), escrita no canto da caixa, e −1,73 é o Δ **no
+cursor**, que estava em 03:05. Em 00:15 o motor diz −0,44 g/m², e o pico é
+−2,78 às 01:40 — os números da tela conferem com `runScenario` instante por
+instante, e o que falhava era a figura, que punha dois relógios na mesma caixa
+sem dizer qual era qual.
+
+O que mudou: o canto da caixa agora diz **"chega 00:15"**, uma linha acima da
+grade diz que os Δ são do instante do cursor e mostra qual é, e a borda vermelha
+passou a seguir o cursor. E entraram os testes que faltavam — um que compara,
+em 0, 15, 100, 185, 600 e 1800 s, o Δ de **cada** linha de **cada** caixa com
+`valueAtS` da série do motor, e um na tela montada que confere o valor desenhado
+na enroladeira contra o motor no mesmo segundo. Um adaptador que troque de
+série, de base ou de índice de amostra (5 s × segundos é o erro à mão) passa
+pelos testes do motor intacto; por estes, não.
+
+### O terceiro número da mudança
+
+A corrida limpa de e2e achou um defeito que nenhum teste de unidade via:
+`aberturaDoCenario` calculava `base + (max − min) / 20` e arredondava nos
+decimais, **sem olhar o `step`**. Para a FIC-106 (150 a 260, passo 5) dava 216,
+fora da grade do controle — o cartão escrevia "210 → 216", o motor simulava 216
+e o `<input type="range" step={5}>` desenhava **215**, porque o navegador
+encaixa o valor na grade. Quem arrastasse o controle um pixel e voltasse mudava
+o cenário sem querer. Quem pegou foi a asserção da ida e volta (o "Novo SP" do
+Processo contra o valor do controle): 215 contra 216. Agora há `naGrade`, e um
+teste cobra as 16 entradas — a abertura de cada uma cai na grade, fica na faixa
+e continua saindo da base. A velocidade, que é a abertura padrão, já estava na
+grade (1.250 + 50, passo 5), e é por isso que ninguém tinha visto.
+
+### As asserções da ida à rede
+
+Três testes guardavam os estados da chamada à API, e o mecanismo que eles
+guardavam deixou de existir. Nenhuma garantia saiu. "Diz que está carregando"
+virou "abre com o resultado pronto" e "mantém o anterior enquanto a conta não
+chega" virou "trocar o horizonte não apaga o resultado" — as duas mais fortes,
+porque agora são cobradas sem espera nenhuma. "Mostra a mensagem da API no erro"
+é a única que não tem como ser dita, e no lugar dela entrou "monta sem fonte de
+dados nenhuma".
+
+### E o que só as medições pegaram
+
+Três nomes cortados, nenhum deles visível em teste: o rótulo da pilha de curvas
+a 112 px ("Gramatura · scan…", agora 150 px e quebrando com as palavras
+inteiras), a dica no cabeçalho do mapa a 1.280 px (foi para o subtítulo da seção
+de baixo, que tem a largura da página) e a contagem no painel das mudanças, que
+cortava em "1 mud…" e empurrava o "+ Adicionar" para duas linhas.

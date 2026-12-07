@@ -5420,3 +5420,33 @@ O caminho morto da previsão pela rede saiu (`api/whatif.ts`,
 pedaço empacotado que ninguém pedia. O teste que guardava isso era fraco — ele
 passaria sozinho depois da remoção — e virou a afirmação forte: durante o uso do
 Simulador nenhum pedido tem "whatif" no nome nem vai à rota.
+
+### Segunda rodada do acabamento
+
+Duas correções sobre o que a primeira rodada entregou.
+
+**A régua da enroladeira estava invisível.** O marcador da gramatura parecia
+fora da barra, e a conta da posição estava certa o tempo todo: o traço de 2 px
+que vai de ponta a ponta usa `bg-line2`, e `--color-line2` não existia no tema.
+No Tailwind v4 uma classe de cor sem variável de tema não gera nada, em
+silêncio — então só a banda da especificação aparecia, no meio, e um marcador
+fora da banda lia-se como ponto solto fora da barra. Varrendo o resto,
+`--color-line2` e `--color-panel2` eram usados em 19 lugares nos quatro painéis
+do Simulador, todos sem cor desde as Fases 6 e 7. Os dois entraram no `@theme`.
+
+É a segunda vez que esta falha chega à tela — a primeira foi `--color-violet`,
+na Fase 6 —, e nenhuma ferramenta a pega. Por isso entrou `ui/tema.test.ts`:
+ele varre o código atrás de classes que se parecem com uma cor do tema sem ser
+uma delas (`panel2` sobre `panel`), e confere os `var(--color-…)` escritos à
+mão. Conferido que falha de verdade, nomeando os sete pares arquivo/cor.
+
+Entrou também o teste que o Felipe pediu: nas duas larguras, no cenário 2 em
+01:40, cada marcador das nove propriedades fica dentro da régua nos quatro
+lados, medido no DOM pintado.
+
+**Os nomes das seções do mapa param de quebrar no meio da palavra.** Saiu o
+`hyphens-auto` ("Pre-paro", "Pré-seca-gem") e entrou `titulo` no catálogo, com
+o nome já partido em duas linhas inteiras. "Laboratório" é a exceção: 49 px numa
+caixa de 50, palavra só, sem onde partir — vai como "Lab.", que é o nome que a
+trilha lateral já usa, com o nome inteiro no `aria-label` e no `title`. A folga
+do pior caso é de um pixel, então ela também virou teste.

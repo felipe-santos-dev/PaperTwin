@@ -377,3 +377,157 @@ e não dá para partir um arquivo em dois commits:
 
 3. **O número do pacote no README**, se mais alguma coisa entrar antes do push:
    a seção 17.3 das notas está com os números desta build.
+
+---
+
+# Segunda rodada: duas correções sobre o acabamento
+
+## 8. O marcador da enroladeira: **a régua é que estava invisível**
+
+O ponto da gramatura continuava parecendo fora da barra no cenário 2, nas duas
+larguras. A hipótese do Felipe era posicionamento relativo ao contêiner errado.
+Não era: a conta e o contêiner estavam certos, e o marcador sempre esteve
+dentro do seu elemento. **O que não aparecia era a régua.**
+
+A régua tem três camadas: um traço de 2 px de ponta a ponta (`bg-line2`), a
+banda da especificação por cima dele (`bg-band`, do 25 % ao 75 %) e o marcador.
+`--color-line2` **não existe no tema**, e no Tailwind v4 uma classe de cor sem
+variável de tema não gera nada — em silêncio. Então o traço de ponta a ponta
+não era desenhado, e a única coisa que se via era a banda, no meio. Um marcador
+em 3,7 % — correto, porque 72,22 g/m² está abaixo de uma faixa que começa em
+73,50 — caía num pedaço de régua invisível, e lia-se como ponto solto fora da
+barra.
+
+### Não era só `line2`
+
+Varri o resto: `--color-line2` e `--color-panel2` são usados em **19 lugares**
+nos quatro painéis do Simulador (`bg-panel2` nos cartões de mudança e na barra
+de reprodução, `border-line2` nos botões e nas bordas de dentro, `bg-line2` na
+linha do papel e na régua), e nenhum dos dois estava declarado. Tudo isso saía
+sem cor desde as Fases 6 e 7.
+
+Os dois entraram no `@theme`, com os valores do protótipo levantados para a
+nossa base: `--color-panel2: #161b23` e `--color-line2: #2a3340`.
+
+### E um teste para a terceira vez não existir
+
+É a **segunda** vez que esta falha chega à tela: a primeira foi
+`--color-violet`, na Fase 6, consertada na Fase 7. Nenhuma ferramenta a pega —
+o TypeScript não vê classes, o ESLint não vê classes, a build não reclama e um
+teste de render passa, porque o elemento existe, só não tem cor.
+
+`apps/web/src/ui/tema.test.ts` passou a varrer o código. Ele não tenta adivinhar
+quais classes são cor — isso exigiria rodar o Tailwind. Ele olha só para o que
+**se parece com uma cor do tema e não é uma delas**: `panel2` sobre `panel`,
+`line2` sobre `line`. É exatamente a forma que o erro toma, alguém inventando a
+variação de uma cor que já existe. E confere à parte os `var(--color-…)`
+escritos à mão no TSX, que é por onde o violeta entrou.
+
+Conferi que ele falha de verdade: tirando as duas variáveis do tema, ele acusa
+os sete pares arquivo/cor, nomeando cada um.
+
+### O teste que o Felipe pediu
+
+`simulador.spec.ts` ganhou, nas duas larguras, no cenário 2 em 01:40 (o pico,
+com a gramatura fora da faixa e encostada na ponta): para cada uma das nove
+propriedades finais, o marcador do valor e o risco da base ficam dentro da
+régua **nos quatro lados**, medido no DOM pintado, com meio pixel de tolerância.
+O teste começa cobrando que o QCS esteja mesmo fora de especificação, para não
+estar medindo o caso fácil.
+
+Os marcadores ganharam `data-marca="valor"` e `data-marca="base"`, e a régua
+`data-regua="<TAG>"`: o teste precisa de um nome estável para apontar, e uma
+classe de estilo não é um — ela muda quando a cor muda.
+
+Este teste cobre a correção da primeira rodada (o disco centrado que sobrava
+meia largura na ponta). A falha desta rodada era de cor, e quem a cobre é o
+`tema.test.ts`.
+
+## 9. Mapa em 1280: nomes partidos onde se partem
+
+`hyphens-auto` quebrava no meio da palavra: "Pre-paro", "Pré-seca-gem",
+"Caixa e forma-ção". Hifenização automática está certa num parágrafo e errada
+num rótulo de 50 px, que se lê de relance ou não se lê.
+
+O catálogo (`SECOES_DO_MAPA`) ganhou `titulo`, o nome já partido em duas linhas
+inteiras, e a caixa usa `whitespace-nowrap` para o navegador não ter o que
+decidir:
+
+| seção | linha 1 | linha 2 |
+| --- | --- | --- |
+| preparo | Preparo | |
+| formação | Caixa e | formação |
+| prensas | Prensas | |
+| pré-secagem | Pré- | secagem |
+| speed sizer | Speed | Sizer |
+| pós-secagem | Pós- | secagem |
+| calandra | Calandra | |
+| qcs | QCS | enroladeira |
+| laboratório | Lab. | |
+
+Onde o nome já tem hífen de composição ("Pré-secagem", "Pós-secagem"), a quebra
+usa esse hífen: ele é parte da palavra, não uma hifenização.
+
+**`Laboratório` é a exceção, e vale dizer por quê.** São 49 px a 9 px de corpo
+contra ~50 px úteis de caixa, e é uma palavra só — não há onde parti-la sem
+hifenizar, que é justamente o que saiu. Vai como **"Lab."**, que é como a trilha
+lateral já chama aquela tela: abreviatura que esta casa já usa, não uma
+inventada aqui. O nome inteiro ficou no `aria-label` e no `title` do botão, então
+leitor de tela e mouse continuam dizendo "Laboratório". Em 1.920 caberia
+inteiro; fica "Lab." nas duas larguras, porque um rótulo que muda de nome com a
+largura da janela é pior que um rótulo curto.
+
+Para tudo caber, o vão entre caixas passou de 6 para 4 px e a caixa perdeu 2 px
+de cada lado — a caixa foi de 54 para 56 px, e o texto de 44 para 50. A folga do
+pior caso ("enroladeira", 49 px) é de **um pixel**, e é por isso que ela virou
+teste: se uma fonte mudar e o pixel sumir, cai no `simulador.spec.ts`, que
+agora também cobra que nenhum nome de seção saia cortado, nas duas larguras.
+
+O corpo do nome é 9 px na caixa estreita e 11 px quando o painel passa de
+800 px, por `@container` — a régua é o painel, que tem 576 px a 1.280 e ~1.060 a
+1.920, e a janela não diria isso.
+
+## Verificação da segunda rodada
+
+| passo | resultado |
+| --- | --- |
+| `npx tsc --noEmit` (web) | limpo |
+| `npm run lint` | limpo |
+| `npm run format:check` | limpo |
+| `npm test` — `packages/shared` | 372 passaram, 111 pulados |
+| `npm test` — `apps/web` | 341 passaram |
+| `npm test` — `apps/api` | 557 passaram |
+| `npm run build` | verde |
+| `npm run -w apps/web test:e2e:sem-cena` | **215 passaram** |
+| `npm run -w apps/web test:e2e:cena` | 5 passaram |
+| `npm run -w apps/web capturas` | 24 PNG em `docs/capturas/` |
+
+A web foi de 338 para 341 testes (os três de `tema.test.ts`) e o e2e sem cena
+de 211 para 215 (os dois novos, nas duas larguras).
+
+## Conferência da segunda rodada
+
+Conferidas as quatro capturas do Simulador contra o protótipo, com recorte
+ampliado na régua da gramatura e na fila do mapa.
+
+- A régua aparece de ponta a ponta, com a banda da especificação no meio, o
+  risco da base e o marcador **sobre** o traço, encostado na ponta esquerda —
+  que é onde 72,22 g/m² tem de ficar numa faixa que começa em 73,50.
+- Os nove nomes vêm em duas linhas inteiras, sem hífen inventado em lugar
+  nenhum, nas duas larguras.
+- Os cartões de mudança e a barra de reprodução ganharam o fundo e as bordas
+  que `panel2` e `line2` deviam ter dado desde a Fase 6 — é mudança visual em
+  quatro painéis, e foi conferida: a tela ficou com os tons do protótipo, sem
+  nada escurecer ou perder contraste.
+- **Um resto, registrado:** "QCS"/"enroladeira" fica a um pixel da borda
+  direita da caixa em 1.280. É o pior caso da fila e está medido por teste;
+  mais folga só encurtando o nome, e "enroladeira" foi o que o Felipe pediu.
+
+## Os commits da segunda rodada
+
+| hash | mensagem | o que leva |
+| --- | --- | --- |
+| `6cc17c4` | cores que faltavam no tema: segundo tom de painel e de linha | `index.css` e `ui/tema.test.ts` |
+| `c07213d` | nomes das secoes do mapa partidos em duas linhas inteiras | `cenario.ts` e `Propagacao.tsx` |
+| `a18ae1f` | teste que mede o marcador da enroladeira dentro da regua | `Enroladeira.tsx` e `simulador.spec.ts` |
+| — | registro de alteracoes | este arquivo, `relatorio-final.md` e `docs/progress.md` |

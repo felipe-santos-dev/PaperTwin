@@ -82,6 +82,28 @@
      resolvia, então o que devia ser violeta saía sem cor nenhuma. */
   --color-violet: #a78bfa;
 
+  /* o segundo tom de painel e o segundo tom de linha, do Simulador.
+
+     `--panel2` e `--line2` são do protótipo (`#141922` e `#283140`), e as
+     telas das Fases 6 e 7 foram escritas contra eles: `bg-panel2` nos cartões
+     de mudança e na barra de reprodução, `border-line2` nos botões e nas
+     bordas de dentro, `bg-line2` na linha do papel e na régua da enroladeira.
+     Só que nenhum dos dois existia aqui — e no Tailwind v4 uma classe de cor
+     sem variável de tema **não gera nada**, em silêncio: nem erro de build,
+     nem aviso de lint, nem teste vermelho.
+
+     O preço foi o da régua da enroladeira. Ela é uma linha de 2 px com
+     `bg-line2`, e sem cor ela não aparecia; o que se via era só a banda da
+     especificação no meio, e um marcador fora da banda lia-se como um ponto
+     solto **fora da barra**. A conta da posição estava certa o tempo todo.
+
+     É a mesma falha do `--color-violet` da Fase 6, e é a segunda vez. Por isso
+     entrou junto `ui/tema.test.ts`, que varre o código atrás de classes de cor
+     e cobra que cada uma tenha variável aqui. Os valores são os do protótipo,
+     levantados para a nossa base, que é um ponto mais clara que a dele. */
+  --color-panel2: #161b23;
+  --color-line2: #2a3340;
+
   /* alarme por prioridade: 1 alta, 2 média, 3 baixa */
   --color-alarm-1: #f2555a;
   --color-alarm-2: #f5a524;

@@ -228,3 +228,141 @@ test('a tabela de relações fecha com a contagem do cabeçalho', async ({ page 
   await expect(causa).toContainText(`${String(linhas)} de 23`);
   await expect(causa).toContainText('com fonte na pesquisa B');
 });
+
+/**
+ * O marcador fica na régua: medido no DOM pintado, nas duas larguras.
+ *
+ * ## Por que este teste existe
+ *
+ * O ponto da gramatura aparecia à esquerda da barra, fora dela, no cenário 2.
+ * A conta da posição (`naRegua`) estava certa e tem testes de unidade que o
+ * provam; o que estava errado era o desenho — a linha de fundo da régua usava
+ * `bg-line2`, e `--color-line2` não existia no tema, então ela não aparecia.
+ * O que se via era só a banda da especificação, no meio, e um marcador fora da
+ * banda lia-se como um ponto solto fora da barra.
+ *
+ * Nenhum teste de unidade pega isso: a conta estava certa. Nenhum teste de
+ * tipos, de lint ou de build pega uma classe de cor sem variável de tema — no
+ * Tailwind v4 ela não gera nada, em silêncio. Só medindo o retângulo pintado
+ * do marcador contra o retângulo pintado da régua.
+ *
+ * ## O que ele mede
+ *
+ * Para cada uma das nove propriedades finais, nos quatro lados: o marcador do
+ * valor e o risco da base ficam **dentro** da régua. O instante é 01:40 do
+ * cenário 2, que é o pico — é onde a gramatura está em 72,22 g/m² contra uma
+ * especificação que começa em 73,50, ou seja, abaixo da faixa e encostada na
+ * ponta esquerda. Se o marcador puder sair da régua em algum lugar, é ali.
+ *
+ * A tolerância é de meio pixel, para arredondamento de subpixel não virar
+ * falha; qualquer coisa além disso é desenho fora do lugar.
+ */
+const FOLGA_PX = 0.5;
+
+for (const largura of [
+  { nome: '1280×800', width: 1280, height: 800 },
+  { nome: '1920×1080', width: 1920, height: 1080 },
+]) {
+  test(`em ${largura.nome}, todo marcador da enroladeira fica dentro da régua`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: largura.width, height: largura.height });
+    await abrir(page);
+
+    await page
+      .getByRole('region', { name: 'Cenários prontos' })
+      .getByRole('button', { name: /Subir a velocidade para 1\.300/ })
+      .click();
+    await barra(page)
+      .getByRole('button', { name: /^Pausar/ })
+      .click();
+    await noInstante(page, 100);
+
+    // o pico tem de estar fora da especificação, senão o teste mede o caso fácil
+    await expect(mapa(page).getByRole('button', { name: /QCS · enroladeira/ })).toHaveClass(
+      /border-spec-out/,
+    );
+
+    const defeitos = await enroladeira(page).evaluate((raiz, folga) => {
+      const achados: { tag: string; marca: string; lado: string; px: number }[] = [];
+
+      for (const regua of Array.from(raiz.querySelectorAll('[data-regua]'))) {
+        const tag = regua.getAttribute('data-regua') ?? '?';
+        const caixa = regua.getBoundingClientRect();
+
+        if (caixa.width < 1 || caixa.height < 1) {
+          achados.push({ tag, marca: 'régua', lado: 'sem tamanho', px: 0 });
+          continue;
+        }
+
+        for (const marca of Array.from(regua.querySelectorAll('[data-marca]'))) {
+          const nome = marca.getAttribute('data-marca') ?? '?';
+          const r = marca.getBoundingClientRect();
+
+          if (r.width < 0.5 || r.height < 0.5) {
+            achados.push({ tag, marca: nome, lado: 'sem tamanho', px: 0 });
+            continue;
+          }
+
+          const lados: [string, number][] = [
+            ['esquerda', caixa.left - r.left],
+            ['direita', r.right - caixa.right],
+            ['topo', caixa.top - r.top],
+            ['base', r.bottom - caixa.bottom],
+          ];
+          for (const [lado, fora] of lados) {
+            if (fora > folga)
+              achados.push({ tag, marca: nome, lado, px: Math.round(fora * 10) / 10 });
+          }
+        }
+      }
+
+      return achados;
+    }, FOLGA_PX);
+
+    expect(
+      defeitos,
+      `marcador fora da régua em ${largura.nome}: ${JSON.stringify(defeitos, null, 2)}`,
+    ).toEqual([]);
+  });
+
+  /**
+   * E o nome de cada seção do mapa cabe na caixa dela, sem corte.
+   *
+   * As nove caixas repartem a largura do painel, e a 1.280 sobram ~50 px de
+   * texto por caixa. Os nomes vão partidos em duas linhas inteiras, escolhidas
+   * no catálogo, com `whitespace-nowrap` — então "não caber" aqui quer dizer
+   * "sair cortado em silêncio", que é o defeito que a hifenização automática
+   * escondia trocando o corte por "Pré-seca-gem".
+   *
+   * A folga do pior caso ("enroladeira") é de um pixel. É pouco, e é por isso
+   * que isto é um teste e não uma conta num comentário: se uma fonte mudar e o
+   * pixel sumir, cai aqui, e não na tela de quem opera.
+   */
+  test(`em ${largura.nome}, o nome de cada seção do mapa cabe na caixa`, async ({ page }) => {
+    await page.setViewportSize({ width: largura.width, height: largura.height });
+    await abrir(page);
+    await expect(mapa(page)).toBeVisible({ timeout: CARREGAMENTO });
+
+    const cortados = await mapa(page).evaluate((raiz) => {
+      const fora: { nome: string; pede: number; tem: number }[] = [];
+      for (const botao of Array.from(raiz.querySelectorAll('li > button'))) {
+        const nome = botao.querySelector('span');
+        if (!nome) continue;
+        if (nome.scrollWidth > nome.clientWidth) {
+          fora.push({
+            nome: botao.getAttribute('aria-label') ?? '?',
+            pede: nome.scrollWidth,
+            tem: nome.clientWidth,
+          });
+        }
+      }
+      return fora;
+    });
+
+    expect(
+      cortados,
+      `nome de seção cortado em ${largura.nome}: ${JSON.stringify(cortados, null, 2)}`,
+    ).toEqual([]);
+  });
+}

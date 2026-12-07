@@ -220,6 +220,7 @@ function Propriedade({
       <div
         role="img"
         aria-label={`${saida.name}: ${num(agora, saida.decimals)} ${saida.unit}, especificação de ${num(saida.lo, saida.decimals)} a ${num(saida.hi, saida.decimals)}${fora ? ', fora da faixa' : ''}`}
+        data-regua={saida.tag}
         className="relative mt-1.5 h-2.5"
       >
         <div className="absolute inset-x-0 top-1 h-0.5 bg-line2" />
@@ -233,11 +234,22 @@ function Propriedade({
         {/* a base, para saber de onde o valor saiu */}
         <i
           aria-hidden="true"
+          data-marca="base"
           className="absolute top-0 h-2.5 w-px bg-fg-3"
           style={{ left: recuo(pos(saida.base), 1) }}
         />
+        {/*
+          `data-marca`: o teste de ponta a ponta precisa apontar para isto.
+
+          Um marcador fora da régua é um defeito que nenhum teste de unidade
+          pega — a conta da posição pode estar certa e o desenho ainda sair do
+          lugar — e que só se vê medindo o DOM pintado. Para medir, o teste
+          precisa de um nome estável, e uma classe de estilo não é um: ela muda
+          quando a cor muda. O atributo é o contrato.
+        */}
         <i
           aria-hidden="true"
+          data-marca="valor"
           className={`absolute top-0 size-2.5 rounded-full ${fora ? 'bg-spec-out' : 'bg-fg'}`}
           style={{ left: recuo(pos(agora), 10) }}
         />

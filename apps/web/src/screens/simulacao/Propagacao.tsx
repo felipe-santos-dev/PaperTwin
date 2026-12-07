@@ -97,12 +97,17 @@ export function Propagacao({
       /*
         A fila reparte a largura do painel, não a da janela.
 
-        Nove caixas de `flex-1 basis-0` fazem isso sozinhas, sem consulta de
-        mídia nenhuma — foi o que tirou daqui o `@container` que a grade de
-        colunas precisava. A conta que sobrou é a da frente de propagação, e
-        ela é em `calc()` sobre a largura do pai, que é a mesma régua.
+        Nove caixas de `flex-1 basis-0` fazem isso sozinhas, e a conta da
+        frente de propagação é em `calc()` sobre a largura do pai, que é a
+        mesma régua.
+
+        O `@container` continua aqui por causa do corpo do nome das seções: ele
+        é 9 px na caixa estreita de 1.280 e 11 px quando o painel passa de
+        800 px, e quem decide isso tem de ser o **painel**, não a janela —
+        este painel tem 576 px a 1.280 e ~1.060 a 1.920, e a janela não diz
+        isso. Sem o `@container`, o `@min-[800px]` some sem erro.
       */
-      bodyClassName="flex min-h-0 flex-col gap-3"
+      bodyClassName="@container flex min-h-0 flex-col gap-3"
     >
       <p className="border-l-2 border-action pl-2.5 text-sm leading-snug">
         {fraseDoCenario(result, moves)}
@@ -227,8 +232,8 @@ function Acionamentos({
  * o outro não, e a frente para meia caixa antes do marcador — um erro que
  * ninguém vê num teste e todo mundo vê na tela.
  */
-const GAP_PX = 6;
-const GAP = 'gap-1.5';
+const GAP_PX = 4;
+const GAP = 'gap-1';
 
 /** Quantas seções a fila tem, que é o que divide a largura. */
 const N = SECOES_DO_MAPA.length;
@@ -271,12 +276,29 @@ function Caixa({
         onClick={onClick}
         aria-pressed={filtrada}
         title={secao.label}
-        className={`flex min-h-[132px] w-full flex-col items-stretch rounded-md border bg-panel2/40 p-1.5 text-left ${borda} ${
+        /* o nome da caixa vai partido; o inteiro fica aqui, para leitor de tela */
+        aria-label={secao.label}
+        className={`flex min-h-[132px] w-full flex-col items-stretch rounded-md border bg-panel2/40 px-1 py-1.5 text-left ${borda} ${
           filtrada ? 'ring-1 ring-action' : ''
         } ${chegou || secao.mexeu ? '' : 'opacity-55'}`}
       >
-        <span className="text-[11px] leading-tight font-medium break-words hyphens-auto">
-          {secao.label}
+        {/*
+          Duas linhas inteiras, escolhidas no catálogo, e `whitespace-nowrap`.
+
+          A quebra automática partia no meio da palavra — "Pre-paro",
+          "Pré-seca-gem" —, e um nome assim não se lê de relance, que é o único
+          jeito de ler um mapa de nove caixas. Com o nome já partido onde ele
+          se parte, o navegador não tem o que decidir, e `nowrap` garante que
+          ele não decida mesmo assim.
+
+          A segunda linha existe sempre, mesmo vazia: sem ela as caixas de nome
+          curto subiriam uma linha e a fila deixaria de ter os Δ na mesma
+          altura, que é o que permite compará-los correndo o olho.
+        */}
+        <span className="-mx-0.5 text-[9px] leading-[1.25] font-medium whitespace-nowrap @min-[800px]:mx-0 @min-[800px]:text-[11px]">
+          {secao.titulo[0]}
+          <br />
+          {secao.titulo[1] === '' ? ' ' : secao.titulo[1]}
         </span>
 
         {/* sem hora não há linha: dois travessões empilhados leem-se como um erro */}

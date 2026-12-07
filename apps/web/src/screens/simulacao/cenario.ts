@@ -304,16 +304,34 @@ export function relogio(segundos: number): string {
  * `section`, e `acionamentos` fica de fora porque ele atravessa a máquina
  * inteira em vez de ser um lugar dela.
  */
+/**
+ * As nove seções do mapa, na ordem em que a folha as atravessa.
+ *
+ * `titulo` é o nome partido em duas linhas inteiras, para a caixa da fila, que
+ * tem ~52 px de dentro a 1.280. Partir à mão, e não com `hyphens-auto`, porque
+ * a hifenização automática quebra no meio da palavra — "Pre-paro",
+ * "Pré-seca-gem" — e um nome assim não se lê de relance, que é o único jeito
+ * de ler um mapa de nove caixas. Onde o nome já tem hífen de composição
+ * ("Pré-secagem"), a quebra usa esse hífen, que é parte da palavra e não uma
+ * hifenização.
+ *
+ * `Laboratório` é o único que não cabe nem numa linha nem em duas: são 49 px a
+ * 9 px de corpo, contra os ~44 px úteis da caixa, e não há onde parti-lo sem
+ * hifenizar. Vai como **"Lab."**, que é como a trilha lateral já chama aquela
+ * tela — abreviatura que esta casa já usa, e não uma inventada aqui. O nome
+ * inteiro continua no `aria-label` e no `title` do botão, então quem usa leitor
+ * de tela e quem passa o mouse ouvem e veem "Laboratório".
+ */
 export const SECOES_DO_MAPA = [
-  { id: 'preparo', label: 'Preparo' },
-  { id: 'formação', label: 'Caixa e formação' },
-  { id: 'prensas', label: 'Prensas' },
-  { id: 'pré-secagem', label: 'Pré-secagem' },
-  { id: 'speed sizer', label: 'Speed Sizer' },
-  { id: 'pós-secagem', label: 'Pós-secagem' },
-  { id: 'calandra', label: 'Calandra' },
-  { id: 'qcs', label: 'QCS · enroladeira' },
-  { id: 'laboratório', label: 'Laboratório' },
+  { id: 'preparo', label: 'Preparo', titulo: ['Preparo', ''] },
+  { id: 'formação', label: 'Caixa e formação', titulo: ['Caixa e', 'formação'] },
+  { id: 'prensas', label: 'Prensas', titulo: ['Prensas', ''] },
+  { id: 'pré-secagem', label: 'Pré-secagem', titulo: ['Pré-', 'secagem'] },
+  { id: 'speed sizer', label: 'Speed Sizer', titulo: ['Speed', 'Sizer'] },
+  { id: 'pós-secagem', label: 'Pós-secagem', titulo: ['Pós-', 'secagem'] },
+  { id: 'calandra', label: 'Calandra', titulo: ['Calandra', ''] },
+  { id: 'qcs', label: 'QCS · enroladeira', titulo: ['QCS', 'enroladeira'] },
+  { id: 'laboratório', label: 'Laboratório', titulo: ['Lab.', ''] },
 ] as const;
 
 export type SecaoId = (typeof SECOES_DO_MAPA)[number]['id'];
@@ -351,7 +369,10 @@ export interface LinhaDaSecao {
 
 export interface EstadoDaSecao {
   readonly id: SecaoId;
+  /** O nome inteiro, para o `aria-label` e o `title` do botão. */
   readonly label: string;
+  /** O nome partido em duas linhas inteiras, para caber na caixa da fila. */
+  readonly titulo: readonly [string, string];
   /** Alguém mexeu numa variável desta seção. */
   readonly mexeu: boolean;
   /** O efeito já chegou aqui, em algum instante do cenário. */
@@ -401,7 +422,7 @@ export function estadoDasSecoes(
   const mexidas = new Set(moves.map((move) => move.tag));
   const mvsDeMalha = new Set(SCENARIO_LOOPS.map((loop) => loop.mv));
 
-  return SECOES_DO_MAPA.map(({ id, label }) => {
+  return SECOES_DO_MAPA.map(({ id, label, titulo }) => {
     const linhas: LinhaDaSecao[] = [];
     let chegadaS: number | null = null;
     let foraDeEspec = false;
@@ -442,6 +463,7 @@ export function estadoDasSecoes(
     return {
       id,
       label,
+      titulo,
       mexeu,
       chegou: chegadaS !== null && cursorS >= chegadaS,
       chegadaS,

@@ -64,6 +64,70 @@ export function accumulate(series: readonly Point[], from: number, to: number): 
   return out;
 }
 
+export interface FaixaDeBobina {
+  readonly reel: ReelView;
+  /** O começo visível, já recortado na janela. */
+  readonly from: number;
+  readonly to: number;
+  /** Em formação de verdade: sem fim registrado **e** sem bobina depois dela. */
+  readonly aberta: boolean;
+}
+
+/**
+ * As pastilhas de bobina da linha do tempo, uma por bobina e sem sobreposição.
+ *
+ * ## O que estava errado
+ *
+ * A faixa desenhava cada bobina de `startedAt` a `endedAt`, presos à janela.
+ * Quem começou antes do início da janela vai parar no mesmo lugar — a borda
+ * esquerda —, e o rótulo de cada pastilha fica no começo dela: três bobinas
+ * presas na borda escreviam três rótulos no mesmo ponto. A captura do Turno
+ * mostrava "44785 · rebaixada", que é "4478", "4485" e o rótulo de uma
+ * terceira, impressos um por cima do outro.
+ *
+ * Três bobinas chegam à borda porque uma delas **não tem fim**: o instantâneo
+ * tem a 4478, aberta no turno A, e a 4489, aberta no turno B. Uma bobina sem
+ * `endedAt` era desenhada até agora, e a do turno A atravessava o turno
+ * inteiro por baixo de todas as outras.
+ *
+ * ## A regra
+ *
+ * Uma bobina termina onde a seguinte começa. É o que a enroladeira faz: o
+ * papel não para entre uma e outra, a troca é o fim de uma e o começo da
+ * próxima. Só a última da fila fica em formação até agora — e aí "aberta"
+ * quer dizer aberta mesmo. Com isso duas pastilhas nunca ocupam o mesmo
+ * instante, e nenhum rótulo cai em cima de outro.
+ *
+ * Uma bobina que acabou antes da janela, ou que começa depois dela, não rende
+ * pastilha nenhuma.
+ */
+export function faixasDeBobina(
+  reels: readonly ReelView[],
+  window: Window,
+  now: number,
+): FaixaDeBobina[] {
+  const ordenadas = [...reels].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+
+  return ordenadas
+    .map((reel, index) => {
+      const comeco = Date.parse(reel.startedAt);
+      const seguinte = ordenadas[index + 1];
+      const fim = reel.endedAt
+        ? Date.parse(reel.endedAt)
+        : seguinte
+          ? Date.parse(seguinte.startedAt)
+          : now;
+
+      return {
+        reel,
+        from: Math.max(window.from, comeco),
+        to: Math.min(window.to, now, fim),
+        aberta: reel.endedAt === null && seguinte === undefined,
+      };
+    })
+    .filter((faixa) => faixa.to > faixa.from);
+}
+
 export interface Production {
   /** Acumulado do início da janela coberta até a leitura, em t. */
   readonly accumulated: Point[];

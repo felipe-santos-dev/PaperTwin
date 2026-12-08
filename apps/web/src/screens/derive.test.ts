@@ -11,6 +11,7 @@ import { stateOfPoint } from './rondas/derive';
 import {
   accumulate,
   coveredFrom,
+  faixasDeBobina,
   lanes,
   production,
   reelTally,
@@ -225,6 +226,81 @@ describe('bobinas do turno', () => {
  * que aparecesse na tabela sem aparecer na linha do tempo seriam duas listas de
  * eventos do mesmo turno, cada uma com o seu recorte.
  */
+describe('faixas de bobina na linha do tempo', () => {
+  const janela = { from: T0, to: T0 + 8 * H };
+
+  /** Duas aprovadas e, antes delas, uma que ficou aberta no turno anterior. */
+  const reels = [
+    { number: 10, startedAt: iso(T0 - 6 * H), endedAt: null },
+    { number: 11, startedAt: iso(T0 - H), endedAt: iso(T0 + H) },
+    { number: 12, startedAt: iso(T0 + H), endedAt: null },
+  ] as unknown as ReelView[];
+
+  function iso(t: number): string {
+    return new Date(t).toISOString();
+  }
+
+  it('a bobina sem fim acaba onde a seguinte começa, e não em agora', () => {
+    const faixas = faixasDeBobina(reels, janela, T0 + 2 * H);
+    const dez = faixas.find((faixa) => faixa.reel.number === 10);
+
+    // a 10 terminou uma hora antes da janela: não sobra pastilha nenhuma
+    expect(dez).toBeUndefined();
+  });
+
+  it('a última da fila fica aberta até agora', () => {
+    const faixas = faixasDeBobina(reels, janela, T0 + 2 * H);
+    const doze = faixas.find((faixa) => faixa.reel.number === 12);
+
+    expect(doze?.to).toBe(T0 + 2 * H);
+    expect(doze?.aberta).toBe(true);
+  });
+
+  /**
+   * O instantâneo tem uma bobina aberta por turno: a do turno anterior nunca
+   * foi fechada. Ela não está em formação, e não pode ser desenhada como se
+   * estivesse.
+   */
+  it('a aberta que tem bobina depois dela não está em formação', () => {
+    const janelaLarga = { from: T0 - 8 * H, to: T0 + 8 * H };
+    const faixas = faixasDeBobina(reels, janelaLarga, T0 + 2 * H);
+    const dez = faixas.find((faixa) => faixa.reel.number === 10);
+
+    expect(dez?.aberta).toBe(false);
+    expect(dez?.to).toBe(T0 - H);
+  });
+
+  it('duas pastilhas nunca ocupam o mesmo instante', () => {
+    const faixas = faixasDeBobina(reels, janela, T0 + 2 * H);
+
+    for (let i = 1; i < faixas.length; i += 1) {
+      expect(faixas[i]?.from).toBeGreaterThanOrEqual(faixas[i - 1]?.to ?? 0);
+    }
+  });
+
+  /**
+   * O defeito, na forma em que ele apareceu.
+   *
+   * Três bobinas presas na borda esquerda escreviam três rótulos no mesmo
+   * ponto — "44785 · rebaixada" na captura. Com uma bobina terminando onde a
+   * seguinte começa, só uma pastilha pode começar na borda.
+   */
+  it('só uma pastilha começa na borda esquerda da janela', () => {
+    const faixas = faixasDeBobina(reels, janela, T0 + 2 * H);
+    const naBorda = faixas.filter((faixa) => faixa.from === janela.from);
+
+    expect(naBorda).toHaveLength(1);
+  });
+
+  it('a bobina que começa depois da janela não rende pastilha', () => {
+    const depois = [
+      { number: 20, startedAt: iso(T0 + 9 * H), endedAt: null },
+    ] as unknown as ReelView[];
+
+    expect(faixasDeBobina(depois, janela, T0 + 2 * H)).toEqual([]);
+  });
+});
+
 describe('eventos de ronda', () => {
   const janela = { from: T0, to: T0 + 8 * H };
   const ronda = (finishedAt: string | null, achados: number): Round =>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { ReelHold } from '../../api/fixtures';
 import type { ReelView } from '../../api/process';
@@ -11,6 +11,7 @@ import { isOut, tagScale } from '../../ui/tagScale';
 import { useWidth } from '../../ui/useWidth';
 import {
   eventCounts,
+  faixasDeBobina,
   lanes,
   valueAt,
   type Point,
@@ -36,14 +37,36 @@ export const WINDOW_LABEL: Readonly<Record<TimelineWindow, string>> = {
   '3turnos': '3 turnos',
 };
 
+/**
+ * As alturas das faixas, de cima para baixo.
+ *
+ * ## Por que a velocidade encolheu de 160 para 128
+ *
+ * A escala da velocidade vai do máximo do catálogo até três faixas abaixo do
+ * mínimo (ver `speedY`): com a máquina em regime, a linha mora no terço de
+ * cima e os dois terços de baixo ficam vazios esperando uma quebra que, na
+ * maior parte dos turnos, não acontece naquela janela. Eram 100 px de nada
+ * entre a linha da velocidade e a faixa da produção, e no meio deles caía
+ * sozinho o rótulo do piso — "≤1.000" encostado no "420" da produção, parecendo
+ * de uma faixa que não é a dele.
+ *
+ * 128 px continuam mostrando a queda inteira até o piso (é a mesma escala, só
+ * mais curta) e deixam as três marcas de cima com 21 px entre elas, que é onde
+ * um número de 11 px ainda respira.
+ *
+ * O vão entre as duas faixas subiu de 16 para 26 pelo mesmo motivo: o rótulo do
+ * piso fica logo acima da linha de base da velocidade, e precisa de mais ar até
+ * o primeiro rótulo da produção do que até a própria faixa. No total o desenho
+ * ficou 22 px mais baixo.
+ */
 const SPEED_TOP = 84;
-const SPEED_H = 160;
-const PROD_TOP = 260;
+const SPEED_H = 128;
+const PROD_TOP = 238;
 const PROD_H = 160;
-const REELS_TOP = 436;
+const REELS_TOP = 414;
 const REELS_H = 28;
-const AXIS_TOP = 470;
-const PLOT_H = 464;
+const AXIS_TOP = 448;
+const PLOT_H = 442;
 
 export interface TimelineProps {
   readonly window: Window;
@@ -341,13 +364,19 @@ function Labels({
         </Tick>
       ))}
       {/*
-        O piso da velocidade sobe sete pixels, para dentro da faixa dele.
+        O piso da velocidade, logo acima da linha de base da faixa dele.
 
-        Os dois rótulos — o piso da velocidade e o topo da produção — caem em
-        alturas que distam 16 px, e cada um tem 16 px de altura: encostados, com
-        zero de ar entre eles, dois números alinhados à direita viram um bloco
-        só. Dentro da própria faixa o piso continua dizendo o que diz, e sobram
-        14 px até o rótulo da faixa de baixo.
+        Ele é a última marca do eixo da velocidade — o "≤" diz que abaixo dali
+        a linha encosta no fundo em vez de continuar descendo. Já pareceu ser da
+        produção: caía 23 px acima do "420", no meio do vazio que a faixa da
+        velocidade tinha embaixo, e dois números alinhados à direita com pouco
+        ar entre eles leem-se como uma coluna só.
+
+        Agora a faixa da velocidade mede 128 px em vez de 160 e o vão até a
+        produção é de 26 em vez de 16: o rótulo ficou colado na linha de base
+        que é dele, e a 33 px do primeiro rótulo da faixa de baixo. Os sete
+        pixels de subida são o que o põe dentro da faixa, e não em cima da
+        linha.
       */}
       <Tick y={SPEED_TOP + SPEED_H - 7}>≤{int(sy.domain[0])}</Tick>
 
@@ -389,6 +418,40 @@ function Tick({
   );
 }
 
+/* ---------------------------------------------------------------- recorte */
+
+/**
+ * O id de um recorte, sem os dois-pontos que o `useId` do React traz.
+ *
+ * Id com `:` é válido em HTML e atravessa mal tudo o que lê id como seletor.
+ * `url(#…)` resolve por fragmento e funcionaria; não é motivo para deixar a
+ * armadilha montada.
+ */
+function recorteId(bruto: string): string {
+  return `recorte${bruto.replaceAll(':', '')}`;
+}
+
+/**
+ * A moldura da área do gráfico.
+ *
+ * A velocidade e a produção dividem um eixo de tempo e são `overflow-visible`,
+ * porque os rótulos de valor e de evento ficam fora do retângulo. A série não:
+ * um ponto anterior ao começo da janela — e eles existiam, ver
+ * `ui/chart/series.ts` — desenhava a linha da velocidade por cima da coluna
+ * dos rótulos, até a borda do painel. A conta que não produz mais ponto de
+ * fora é o cinto; o recorte é o suspensório, e quem errar de novo erra dentro
+ * da moldura.
+ */
+function Recorte({ id, width }: { readonly id: string; readonly width: number }) {
+  return (
+    <defs>
+      <clipPath id={id}>
+        <rect x={0} y={0} width={Math.max(0, width)} height={PLOT_H} />
+      </clipPath>
+    </defs>
+  );
+}
+
 /* ------------------------------------------------------------ velocidade */
 
 /**
@@ -414,6 +477,7 @@ function SpeedPlot({
   readonly series: readonly Point[];
   readonly scale: TimelineProps['speedScale'];
 }) {
+  const clip = recorteId(useId());
   const y = speedY(scale);
   const floor = y.domain[0];
   const clampY = (v: number) => y(Math.max(floor, Math.min(scale.max, v)));
@@ -450,8 +514,13 @@ function SpeedPlot({
           y2={SPEED_TOP + SPEED_H}
           stroke="var(--color-line-strong)"
         />
-        <path d={path} fill="none" stroke="#c9ced6" strokeWidth={1.5} strokeLinejoin="round" />
-        {last ? <circle cx={x(last.t)} cy={clampY(last.v)} r={3.5} fill="var(--color-fg)" /> : null}
+        <Recorte id={clip} width={width} />
+        <g clipPath={`url(#${clip})`}>
+          <path d={path} fill="none" stroke="#c9ced6" strokeWidth={1.5} strokeLinejoin="round" />
+          {last ? (
+            <circle cx={x(last.t)} cy={clampY(last.v)} r={3.5} fill="var(--color-fg)" />
+          ) : null}
+        </g>
       </svg>
       {last ? (
         <div
@@ -508,6 +577,7 @@ function ProductionPlot({
   readonly now: number;
   readonly prod: Production;
 }) {
+  const clip = recorteId(useId());
   const top = prodTop(prod);
   const y = linear([0, top], [PROD_TOP + PROD_H, PROD_TOP]);
   const pts = prod.accumulated;
@@ -533,7 +603,12 @@ function ProductionPlot({
           <line key={v} x1={0} x2={width} y1={y(v)} y2={y(v)} stroke="var(--color-line)" />
         ))}
         <line x1={0} x2={width} y1={y(0)} y2={y(0)} stroke="var(--color-line-strong)" />
-        {area ? <path d={area} fill="#1f262f" /> : null}
+        <Recorte id={clip} width={width} />
+        {area ? (
+          <g clipPath={`url(#${clip})`}>
+            <path d={area} fill="#1f262f" />
+          </g>
+        ) : null}
         {/* o ritmo da meta: de zero no início à meta no fim */}
         <line
           x1={0}
@@ -554,8 +629,10 @@ function ProductionPlot({
             strokeDasharray="2 3"
           />
         ) : null}
-        <path d={line} fill="none" stroke="#c9ced6" strokeWidth={1.5} strokeLinejoin="round" />
-        {last ? <circle cx={x(last.t)} cy={y(last.v)} r={3.5} fill="var(--color-fg)" /> : null}
+        <g clipPath={`url(#${clip})`}>
+          <path d={line} fill="none" stroke="#c9ced6" strokeWidth={1.5} strokeLinejoin="round" />
+          {last ? <circle cx={x(last.t)} cy={y(last.v)} r={3.5} fill="var(--color-fg)" /> : null}
+        </g>
       </svg>
 
       {last ? (
@@ -591,6 +668,9 @@ function ProductionPlot({
 
 /* --------------------------------------------------------------- bobinas */
 
+/** Largura mínima de pastilha que ainda mostra rótulo, em px. */
+const ROTULO_MINIMO_PX = 30;
+
 function Reels({
   x,
   now,
@@ -609,14 +689,29 @@ function Reels({
   const holdOf = new Map(holds.map((hold) => [hold.reelNumber, hold]));
   return (
     <>
-      {reels.map((reel) => {
-        const start = Math.max(window.from, Date.parse(reel.startedAt));
-        const end = Math.min(window.to, reel.endedAt ? Date.parse(reel.endedAt) : now);
-        if (end <= start) return null;
-        const left = x(start) + 1;
-        const w = Math.max(4, x(end) - x(start) - 2);
+      {faixasDeBobina(reels, window, now).map(({ reel, from, to, aberta }) => {
+        const left = x(from) + 1;
+        /*
+          A lasca não invade a pastilha seguinte.
+
+          A largura é a duração da bobina no eixo, menos 2 px de respiro. O
+          piso era de 4 px, e uma bobina de três minutos numa janela de oito
+          horas mede menos que isso: a pastilha passava por cima da vizinha.
+          Dois pixels ainda se veem — é a cor da borda — e só ultrapassam
+          quando a bobina mede menos de dois pixels de tempo, que é menos de
+          um minuto de turno.
+        */
+        const w = Math.max(2, x(to) - x(from) - 2);
         const hold = holdOf.get(reel.number);
-        const open = reel.endedAt === null;
+        /*
+          "Em formação" é a última da fila, e não qualquer uma sem `endedAt`.
+
+          O instantâneo tem uma bobina aberta por turno — a do turno anterior
+          nunca foi fechada. Desenhá-la tracejada, como se ainda estivesse
+          enrolando, seria repetir na cor o erro que `faixasDeBobina` tirou do
+          traçado.
+        */
+        const open = aberta;
         const out = reel.disposition === 'rebaixada' || reel.disposition === 'segregada';
 
         const style = hold
@@ -637,6 +732,7 @@ function Reels({
             : out
               ? `${String(reel.number)} · ${reel.disposition ?? ''}`
               : String(reel.number);
+        const rotulo = w >= ROTULO_MINIMO_PX;
         const tip = [
           `Bobina ${String(reel.number)}`,
           reel.weightT ? `${num(reel.weightT, 1)} t` : null,
@@ -662,10 +758,30 @@ function Reels({
               Com reticências, quem lê sabe que falta pedaço — e o `title` já
               trazia o texto inteiro.
             */
-            className={`absolute overflow-hidden rounded-[2px] border px-1.5 text-left text-[11px] whitespace-nowrap hover:border-action ${style}`}
+            className={`absolute overflow-hidden rounded-[2px] border text-left text-[11px] whitespace-nowrap hover:border-action ${
+              /*
+                O recuo do texto sai junto com o texto.
+
+                `px-1.5` são 12 px dos dois lados somados, e numa caixa de
+                `box-sizing: border-box` eles são o piso da largura: a lasca
+                de 6 px pedida saía com 14 e cobria a vizinha. Sem rótulo não
+                há o que recuar.
+              */
+              rotulo ? 'px-1.5' : ''
+            } ${style}`}
             style={{ left, width: w, top: REELS_TOP, height: REELS_H }}
           >
-            <span className="block truncate font-mono">{label}</span>
+            {/*
+              Abaixo de 30 px a pastilha não leva rótulo.
+
+              Com `px-1.5` dos dois lados sobram menos de 6 px de texto, que
+              não é um número cortado: é um pedaço de algarismo encostado na
+              borda, e à distância de uma pastilha larga do lado ele se lê como
+              parte do rótulo vizinho. É o caso da bobina que começou antes da
+              janela e aparece como uma lasca na borda esquerda. A pastilha
+              continua ali, clicável, e o `title` continua dizendo qual é.
+            */}
+            {rotulo ? <span className="block truncate font-mono">{label}</span> : null}
           </button>
         );
       })}

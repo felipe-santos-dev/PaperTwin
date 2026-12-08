@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useId, useState, type ReactNode } from 'react';
 import type { Alarm, SetpointChange } from '@mp1/shared';
 
 import type { DataGateway } from '../../api/gateway';
@@ -410,6 +410,14 @@ function Row({
   readonly alarms: readonly Alarm[];
   readonly measure: React.Ref<HTMLDivElement> | undefined;
 }) {
+  /*
+    O `:` do `useId` fora do id.
+
+    React devolve algo como `:r7:`, e id com dois-pontos é válido em HTML mas
+    atravessa mal tudo o que lê id como seletor. `url(#…)` resolve por
+    fragmento e funcionaria; não é motivo para deixar a armadilha montada.
+  */
+  const clip = `recorte${useId().replaceAll(':', '')}`;
   const scale = tagScale(tag);
   const points: Point[] = trend ? seriesOf(trend, now) : [];
   const last = points.at(-1);
@@ -484,16 +492,40 @@ function Row({
                 stroke={mark.color}
               />
             ))}
-            <path d={path} fill="none" stroke="#c9ced6" strokeWidth={1.3} strokeLinejoin="round" />
-            {last ? (
-              <circle
-                cx={x(last.t)}
-                cy={y(last.v)}
-                r={2.5}
-                fill={out ? 'var(--color-alarm-2)' : 'var(--color-fg)'}
+            {/*
+              A série desenha dentro da área, e só dentro dela.
+
+              O SVG é `overflow-visible` porque o traço das marcas sobe 14 px
+              acima do gráfico, para encontrar o rótulo da marca. Isso vale
+              para a marca e não para a linha: um ponto fora do domínio do
+              tempo — e eles existiam, ver `ui/chart/series.ts` — desenhava a
+              linha por cima do nome da variável, à esquerda. A conta que não
+              produz mais ponto de fora é o cinto; o recorte é o suspensório,
+              e quem errar de novo erra dentro da moldura.
+            */}
+            <g clipPath={`url(#${clip})`}>
+              <path
+                d={path}
+                fill="none"
+                stroke="#c9ced6"
+                strokeWidth={1.3}
+                strokeLinejoin="round"
               />
-            ) : null}
+              {last ? (
+                <circle
+                  cx={x(last.t)}
+                  cy={y(last.v)}
+                  r={2.5}
+                  fill={out ? 'var(--color-alarm-2)' : 'var(--color-fg)'}
+                />
+              ) : null}
+            </g>
           </g>
+          <defs>
+            <clipPath id={clip}>
+              <rect x={0} y={-14} width={Math.max(0, width)} height={H + 16} />
+            </clipPath>
+          </defs>
         </svg>
         {marks.map((mark) => (
           <span

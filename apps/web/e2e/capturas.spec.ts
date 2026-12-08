@@ -144,3 +144,35 @@ for (const largura of LARGURAS) {
     }
   });
 }
+
+/**
+ * O Turno e o Processo também no instantâneo, para comparar as duas fontes.
+ *
+ * As capturas de cima saem com a API no ar — é o que o Playwright sobe —, e
+ * com a API no ar a janela de cada gráfico depende de há quanto tempo o
+ * servidor está de pé. O defeito da terceira rodada do acabamento (série
+ * desenhada fora da área, em `e2e/janela.spec.ts`) só aparece quando há mais
+ * arquivo do que janela: num servidor recém-subido, não aparece; no
+ * instantâneo, sempre.
+ *
+ * Então estas duas telas saem nas duas fontes, com `-instantaneo` no nome. São
+ * as duas que têm gráfico sobre janela de tempo pedida — e são as duas em que
+ * o defeito se via.
+ */
+const COM_INSTANTANEO = ['turno', 'processo'] as const;
+
+for (const largura of LARGURAS) {
+  for (const tela of COM_INSTANTANEO) {
+    test(`captura ${tela} em ${largura.nome} no instantâneo`, async ({ page }) => {
+      await page.setViewportSize({ width: largura.width, height: largura.height });
+      await page.route('**://127.0.0.1:3333/**', (route) => route.abort());
+      await page.route('**://localhost:3333/**', (route) => route.abort());
+
+      await page.goto(`/#${tela}`);
+      await expect(page.locator('section').first()).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(3_000);
+
+      await page.screenshot({ path: `${PASTA}/${largura.nome}-${tela}-instantaneo.png` });
+    });
+  }
+}

@@ -531,3 +531,204 @@ ampliado na régua da gramatura e na fila do mapa.
 | `c07213d` | nomes das secoes do mapa partidos em duas linhas inteiras | `cenario.ts` e `Propagacao.tsx` |
 | `a18ae1f` | teste que mede o marcador da enroladeira dentro da regua | `Enroladeira.tsx` e `simulador.spec.ts` |
 | — | registro de alteracoes | este arquivo, `relatorio-final.md` e `docs/progress.md` |
+
+# Terceira rodada: o que apareceu com a API no ar
+
+Três defeitos que o instantâneo recém-gerado não mostrava e o site com a API no
+ar mostrou. O primeiro é um só defeito em dois lugares, e é o que importa.
+
+## 10. Série desenhada fora da área do gráfico
+
+### O que estava acontecendo
+
+Na Tendência do Processo a linha de cada faixa começava na borda esquerda do
+painel e riscava o nome da variável; no Turno a linha de velocidade atravessava
+a coluna dos rótulos até a borda. Medido no DOM, com o instantâneo: o `path`
+começava em **x = −570** num desenho cuja área começa em 0.
+
+### A causa, que é de dado e não de desenho
+
+A rota de tendência devolve `before`: a última amostra arquivada **antes** do
+começo da janela. Ela existe por um bom motivo — o historiador só grava quando
+o valor muda, então uma TAG parada há seis horas abriria uma janela de uma hora
+vazia, e `before` é o que diz "o valor era este, e continuou sendo".
+
+O instante dela, porém, é o instante real do arquivo. No instantâneo, `before`
+está **2 h 46 min** antes do começo da janela de 4 h. Quem desenha mapeia tempo
+em x com o domínio da janela; um ponto anterior ao domínio dá x negativo.
+
+Não aparecia antes por dois motivos somados. O desenho só escapa onde o SVG é
+`overflow-visible` — e são três, de propósito, porque os rótulos de marca ficam
+acima do retângulo. E a API recém-subida tem menos arquivo do que a janela
+pedida (o teto de retomada é de 4 h), então não existe `before` nenhum: o
+defeito nasce justamente quando a simulação acumula mais histórico do que a
+janela, que é o estado de quem deixa o servidor de pé.
+
+### O conserto, na origem
+
+`seriesOf` (`ui/chart/series.ts`) é por onde todo ponto de série passa, nas oito
+telas que desenham tendência. É lá que o recorte entra, e não em cada gráfico:
+
+- nenhum ponto fora de `[trend.from, max(trend.to, leitura)]`;
+- o ponto de fora não é jogado fora — o segmento que atravessa a borda ganha um
+  ponto **nela**, com o valor interpolado. A linha continua começando colada na
+  borda esquerda, e não no meio do gráfico, que era a razão de `before` existir.
+
+O valor na borda é o mesmo que `valueAt` responderia ali: o desenho e a leitura
+do cursor não discordam. Isso está cobrado por teste.
+
+De quebra, a conta da produção do turno ficou mais honesta: `coveredFrom` lia o
+instante de `before` como "de quando o arquivo vale", e agora lê a borda da
+janela — que é a verdade quando existe amostra anterior.
+
+### E o `clipPath`, que é o cinto
+
+Os três desenhos `overflow-visible` — as faixas da Tendência, a velocidade e a
+produção do Turno — passaram a recortar a série num `clipPath` da área. A conta
+corrigida já basta; o recorte é o que garante que o próximo erro de domínio
+fique dentro da moldura em vez de atravessar o painel.
+
+**Uma diferença do que foi pedido, e a razão.** O pedido era `clipPath` em
+todos os gráficos que usam esse cálculo. Os outros cinco (`RefiningEffect`,
+`SensorVirtual`, `BearingDetail`, `SignalChart`, `Linha` da quebra) já estão
+recortados: o `<svg>` externo recorta no próprio retângulo por padrão, e a
+largura dele **é** a área do gráfico. Pôr `clipPath` neles seria código que não
+muda pixel nenhum. Se algum deles ganhar `overflow-visible` um dia, ganha o
+recorte junto.
+
+### Os testes
+
+- **unidade** (`ui/chart/series.test.ts`, 10 casos): nenhum ponto antes do
+  começo da janela mesmo com `before` seis horas atrás; nenhum x negativo com a
+  mesma conta que os gráficos usam; a linha começa na borda; o valor na borda é
+  o da leitura; o segmento que atravessa a janela inteira é preso nas duas
+  pontas; série inteira fora não desenha nada.
+- **ponta a ponta** (`e2e/janela.spec.ts`): mede no DOM, nas duas larguras, que
+  nenhum `path` de série ultrapassa a área do seu `<svg>` em nenhum dos quatro
+  lados, na Tendência e no Turno.
+
+O e2e roda no modo de demonstração de propósito: lá a condição é garantida e
+sempre a mesma (janela de 4 h, `before` quase três horas antes). Com a API no ar
+ela depende de há quanto tempo o servidor está de pé — um teste assim passa
+verde no CI e vermelho na mesa de quem usa. O primeiro caso do arquivo confere
+que o instantâneo **tem** mesmo mais arquivo do que a janela que declara; sem
+ele, os outros poderiam passar sem medir nada.
+
+**Conferido que o teste pega o defeito:** com os quatro arquivos do conserto
+guardados de lado e o resto igual, os seis casos de medição falham; com eles,
+passam.
+
+## 11. Turno: o "≤1.000" é da velocidade, e a faixa dela encolheu
+
+O rótulo é a última marca do eixo da **velocidade** — o "≤" diz que abaixo dali
+a linha encosta no fundo em vez de continuar descendo. Ele parecia solto porque
+estava no meio de um vazio: a escala da velocidade vai do máximo do catálogo até
+três faixas abaixo do mínimo, para a queda de uma quebra caber inteira, e com a
+máquina em regime a linha mora no terço de cima. Eram 100 px de nada entre a
+linha e a faixa da produção, com o rótulo do piso caindo a 23 px do "420" — dois
+números alinhados à direita com pouco ar entre eles leem-se como uma coluna só.
+
+- a faixa da velocidade foi de 160 px para **128**: é a mesma escala, mais
+  curta, e as três marcas de cima ficam com 21 px entre elas, que é onde um
+  número de 11 px ainda respira;
+- o vão entre as duas faixas foi de 16 px para **26**: o rótulo do piso precisa
+  de mais ar até a faixa de baixo do que até a sua própria linha de base;
+- o "≤1.000" ficou a **33 px** do "420", colado na linha de base da velocidade,
+  que é desenhada e se vê.
+
+No total o desenho ficou 22 px mais baixo. Ticks normais na produção não eram a
+saída: o rótulo nunca foi da produção.
+
+## 12. Turno: um rótulo por bobina
+
+### Por que havia três no mesmo ponto
+
+A faixa desenhava cada bobina de `startedAt` a `endedAt`, presos à janela. Quem
+começou antes do início da janela vai parar no mesmo lugar — a borda esquerda —
+e o rótulo fica no começo da pastilha. Na captura saía `44785 · rebaixada`, que
+são três rótulos impressos um sobre o outro.
+
+Três bobinas chegavam à borda porque **uma delas não tem fim**: o instantâneo
+tem a 4478 aberta no turno A e a 4489 aberta no turno B. Uma bobina sem
+`endedAt` era desenhada até agora, e a do turno A atravessava o turno inteiro
+por baixo de todas as outras.
+
+### A regra nova
+
+Uma bobina termina **onde a seguinte começa**. É o que a enroladeira faz: o
+papel não para entre uma e outra, a troca é o fim de uma e o começo da próxima.
+Só a última da fila fica em formação até agora — e aí "aberta" quer dizer aberta
+mesmo. Com isso duas pastilhas nunca ocupam o mesmo instante.
+
+A conta é `faixasDeBobina`, em `turno/derive.ts`, com cinco casos de teste.
+
+### Duas medidas a mais, que o teste cobrou
+
+- **A lasca não leva rótulo.** A bobina que começou antes da janela aparece como
+  uma lasca de poucos pixels; abaixo de 30 px o que cabe não é um número
+  cortado, é um pedaço de algarismo encostado na borda, que à distância se lê
+  como parte do rótulo vizinho. A pastilha continua ali, clicável, e o `title`
+  continua dizendo qual bobina é.
+- **O recuo do texto sai junto com o rótulo.** `px-1.5` são 12 px somados, e
+  numa caixa `border-box` eles são o **piso** da largura: a lasca de 6 px saía
+  com 14 e cobria a vizinha. O piso da pastilha também caiu de 4 px para 2.
+
+Sem isso o e2e das pastilhas continuava vermelho — foi ele que achou os 14 px.
+
+### Nota sobre o dado
+
+Deixar uma bobina aberta ao virar o turno é da API, não da tela: a 4478 está
+assim no instantâneo e a tela de agora sabe conviver com isso. Fica registrado
+como coisa para olhar no lado do servidor, não como pendência desta rodada.
+
+## Verificação da terceira rodada
+
+| passo | resultado |
+| --- | --- |
+| `npm run typecheck` | limpo |
+| `npm run lint` | limpo |
+| `npm run format:check` | limpo |
+| `npm test` — `packages/shared` | 372 passaram, 111 pulados |
+| `npm test` — `apps/web` | **357 passaram** |
+| `npm test` — `apps/api` | 557 passaram |
+| `npm run build` | verde |
+| `npm run -w apps/web test:e2e:sem-cena` | **222 passaram** |
+| `npm run -w apps/web test:e2e:cena` | 5 passaram |
+| `npm run -w apps/web capturas` | 24 casos, **28 PNG** em `docs/capturas/` |
+
+A web foi de 341 para 357 testes: dez de `ui/chart/series.test.ts` e seis de
+`faixasDeBobina`. O e2e sem cena foi de 215 para 222: os seis de `janela.spec.ts`
+nas duas larguras mais o caso que confere a condição no instantâneo. As capturas
+foram de 24 para 28 PNG — Turno e Processo passaram a sair também no
+instantâneo.
+
+Tudo com a API local no ar, a mesma que estava de pé desde a manhã, com mais
+arquivo do que qualquer janela das telas. É a condição em que os defeitos
+apareceram.
+
+## Conferência da terceira rodada
+
+Conferidas as capturas do Turno e do Processo nas duas larguras e **nas duas
+fontes** — API no ar e instantâneo —, com recorte ampliado na coluna dos
+rótulos e na faixa de bobinas.
+
+- Nenhuma linha passa da área do gráfico em nenhuma das oito capturas. A
+  Tendência começa colada na borda esquerda do desenho, e o nome da variável
+  está limpo.
+- O "≤1.000" está dentro da faixa da velocidade, sobre a linha de base dela, e
+  não encosta mais no "420".
+- A faixa de bobinas tem um rótulo por pastilha nas duas fontes. No
+  instantâneo, a lasca da 4484 — que começou 50 min antes do turno e entra 3
+  min nele — aparece como um traço de 7 px sem rótulo, antes da 4485.
+- O painel do Turno ficou 22 px mais baixo; nada abaixo dele mudou de lugar
+  além disso, e a página continua rolando igual.
+
+## Os commits da terceira rodada
+
+| hash | mensagem | o que leva |
+| --- | --- | --- |
+| — | serie de tendencia recortada na janela do grafico | `ui/chart/series.ts` e o teste novo |
+| — | tendencia do processo recorta a serie na area do grafico | `TrendStack.tsx` |
+| — | faixa da velocidade menor e um rotulo por bobina no turno | `Timeline.tsx`, `turno/derive.ts`, `derive.test.ts` |
+| — | teste da serie dentro da area e capturas do instantaneo | `e2e/janela.spec.ts` e `e2e/capturas.spec.ts` |
+| — | registro de alteracoes | este arquivo, `relatorio-final.md` e `docs/progress.md` |

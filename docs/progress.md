@@ -5450,3 +5450,41 @@ o nome já partido em duas linhas inteiras. "Laboratório" é a exceção: 49 px
 caixa de 50, palavra só, sem onde partir — vai como "Lab.", que é o nome que a
 trilha lateral já usa, com o nome inteiro no `aria-label` e no `title`. A folga
 do pior caso é de um pixel, então ela também virou teste.
+
+### Terceira rodada do acabamento: o que a API no ar mostrou
+
+Três defeitos que o instantâneo recém-gerado não mostra e o site com histórico
+mostra.
+
+**A série saía da área do gráfico.** Na Tendência do Processo a linha começava
+na borda esquerda do painel e riscava o nome da variável; no Turno a linha de
+velocidade atravessava a coluna dos rótulos. Medido no DOM: o caminho começava
+em x = −570. A causa é o `before` da resposta de tendência — a última amostra
+arquivada **antes** da janela, que existe para a linha não começar no meio do
+gráfico quando o historiador ficou calado. O instante dela é o do arquivo, e no
+instantâneo está 2 h 46 min antes da janela; quem desenha mapeia tempo em x com
+o domínio da janela, e aquilo dá x negativo. Só escapa nos três SVG que são
+`overflow-visible` por causa dos rótulos de marca, e só com mais arquivo do que
+janela — por isso uma API recém-subida, com o teto de retomada de 4 h, não
+mostrava nada.
+
+O recorte entrou em `seriesOf`, que é por onde todo ponto de série passa: nada
+fora da janela, e o segmento que atravessa a borda ganha um ponto **nela**, com
+o valor interpolado — a linha continua começando colada na borda, que era a
+razão de `before` existir. Os três desenhos `overflow-visible` ganharam
+`clipPath` por cima disso. Cobrado por dez casos de unidade e por
+`e2e/janela.spec.ts`, que mede no DOM, nas duas larguras, que nenhum caminho
+ultrapassa a área do seu SVG; conferido que os seis casos de medição falham sem
+o conserto.
+
+**O "≤1.000" do Turno é da velocidade.** Parecia solto entre as faixas porque
+estava no meio do vazio que a escala da velocidade deixa embaixo para a queda
+de uma quebra caber. A faixa foi de 160 px para 128 e o vão entre as faixas de
+16 para 26: o rótulo ficou colado na sua linha de base e a 33 px do "420".
+
+**Um rótulo por bobina.** A faixa desenhava até agora qualquer bobina sem
+`endedAt`, e o instantâneo tem uma aberta no turno anterior: ela atravessava o
+turno inteiro por baixo das outras, e com mais duas presas na borda esquerda os
+rótulos saíam impressos um sobre o outro ("44785 · rebaixada"). Agora uma
+bobina termina onde a seguinte começa — é o que a enroladeira faz —, só a
+última fica aberta, e a lasca de quem começou antes da janela não leva rótulo.

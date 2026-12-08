@@ -4,8 +4,9 @@ Fecha o ciclo de `reference/prompt-layout-e-simulador.md`, Fases 0 a 8, mais o
 acabamento que veio depois dele. O trabalho está todo em `main`, **sem push**:
 `origin/main` continua onde estava no fim da Fase 5.
 
-> **Depois da Fase 8 houve um acabamento, em duas rodadas**, com sete itens de
-> remate e duas correções sobre eles. O relato está em
+> **Depois da Fase 8 houve um acabamento, em três rodadas**: sete itens de
+> remate, duas correções sobre eles e três defeitos que só apareceram com a
+> API local no ar, com mais histórico do que o instantâneo. O relato está em
 > `reference/relatorio-acabamento.md`. Este arquivo foi atualizado para contar
 > o estado de agora: a contagem de commits, a verificação do fim e as
 > pendências — das quais a do caminho morto **saiu resolvida**.
@@ -15,7 +16,8 @@ acabamento que veio depois dele. O trabalho está todo em `main`, **sem push**:
 `git log --oneline origin/main..main`, do mais novo para o mais antigo:
 
 ```
-<registro desta rodada>
+<os cinco da terceira rodada>
+340e993 registro de alteracoes
 a18ae1f teste que mede o marcador da enroladeira dentro da regua
 c07213d nomes das secoes do mapa partidos em duas linhas inteiras
 6cc17c4 cores que faltavam no tema: segundo tom de painel e de linha
@@ -89,12 +91,12 @@ estão em `reference/relatorio-fase-8.md`.)
 | `npm run lint` | limpo |
 | `npm run format:check` | limpo |
 | `npm test` — `packages/shared` | 372 passaram, 111 pulados |
-| `npm test` — `apps/web` | 341 passaram |
+| `npm test` — `apps/web` | 357 passaram |
 | `npm test` — `apps/api` | 557 passaram |
 | `npm run build` | verde |
-| `npm run -w apps/web test:e2e:sem-cena` | **215 passaram** |
+| `npm run -w apps/web test:e2e:sem-cena` | **222 passaram** |
 | `npm run -w apps/web test:e2e:cena` | **5 passaram** |
-| `npm run -w apps/web capturas` | 24 PNG em `docs/capturas/` |
+| `npm run -w apps/web capturas` | 28 PNG em `docs/capturas/` |
 
 `git status --short` no fim: só `Claude outputs/`, que é pasta solta e não
 entra em commit nenhum.
@@ -136,7 +138,20 @@ nome inteiro fica no `aria-label` e no `title`.
 Fica registrado porque é a única das nove que não aparece por extenso em lugar
 nenhum do mapa, e porque em 1.920 caberia.
 
-### 4. O vão abaixo do painel mais curto
+### 4. Bobina que fica aberta ao virar o turno — **do lado do servidor**
+
+O instantâneo tem duas bobinas sem `endedAt`: a 4489, que está mesmo em
+formação, e a 4478, do turno anterior, que nunca foi fechada. A linha do tempo
+desenhava qualquer bobina sem fim até agora, e a do turno A atravessava o turno
+inteiro por baixo das outras — era parte do defeito dos rótulos sobrepostos da
+terceira rodada.
+
+A tela já sabe conviver: uma bobina termina onde a seguinte começa, e só a
+última da fila conta como em formação. O dado, porém, continua assim, e quem
+consumir `/reels` por fora da tela vai encontrar a mesma coisa. Fica para
+olhar em `apps/api`, não na web.
+
+### 5. O vão abaixo do painel mais curto
 
 Nas duas seções de dois painéis da Fase 7 (Causa e efeito, Modo objetivo), o
 painel mais curto deixa espaço vazio embaixo. É escolha, não defeito: esticar

@@ -41,4 +41,13 @@ tools/scene-bake/out/
 # Capturas das telas geradas por apps/web/e2e/capturas.spec.ts: artefato de
 # revisão, refeito quando se quer olhar.
 docs/capturas/
-reference/
+
+# Relatórios, protótipos e telas de referência ficam só na máquina de trabalho.
+# A exceção é a pesquisa que packages/shared lê: sem estes três arquivos, os
+# testes que conferem o código gerado contra a fonte falham no CI.
+reference/*
+!reference/research/
+reference/research/*
+!reference/research/catalogo-base.csv
+!reference/research/relacoes-fopdt.csv
+!reference/research/pesquisa-B-manual-processo.md
